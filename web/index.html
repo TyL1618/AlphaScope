@@ -19,8 +19,15 @@
   <h1>AlphaScope</h1>
   <button id="themeBtn" type="button" aria-label="切換亮色或暗色">◐</button>
 </header>
+<nav>
+  <button type="button" data-tab="app" aria-pressed="true">市場</button>
+  <button type="button" data-tab="picks" aria-pressed="false">觀察名單</button>
+  <button type="button" data-tab="events" aria-pressed="false">日曆</button>
+</nav>
 <p id="updated" class="muted">載入中…</p>
 <main id="app"></main>
+<main id="picks" hidden></main>
+<main id="events" hidden></main>
 <footer class="muted">
   資料來源：FinMind、Yahoo Finance。每天盤前、盤後更新，不是即時報價。<br>
   所有內容由歷史資料計算，僅供參考，不是買賣建議。

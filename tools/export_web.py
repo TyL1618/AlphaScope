@@ -1,4 +1,4 @@
-"""產生手機版（PWA）用的資料檔 web/data/market.json。GitHub Actions 每天跑幾次（.github/workflows/pages.yml）。
+"""產生手機版（PWA）用的資料檔 web/data/{market,picks,events}.json。GitHub Actions 每天跑幾次（.github/workflows/pages.yml）。
 
 用法：python tools/export_web.py [輸出資料夾]
 只依賴 numpy 與本專案的 data / analysis 模組（不需要 Qt），所以能在無介面的 Linux 上跑。
@@ -18,7 +18,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from alphascope import glossary                                    # noqa: E402
+from alphascope import daily, glossary                             # noqa: E402
+from alphascope.analysis import events, screener                   # noqa: E402
+from alphascope.data import exchange                               # noqa: E402
 from alphascope.analysis import market as mk                       # noqa: E402
 from alphascope.data.service import GLOBAL_SYMBOLS, DataService, now_tpe  # noqa: E402
 from alphascope.data.store import Store                            # noqa: E402
@@ -73,6 +75,26 @@ def build_payload(service) -> dict:
     })
 
 
+def build_picks(scan: dict) -> dict:
+    return clean({**{k: scan[k] for k in ("scanned_at", "session", "data_date", "analysed")},
+                  "lists": [{"key": k, "title": title, "rule": rule, "items": scan["lists"].get(k, [])}
+                            for k, (title, rule) in screener.LISTS.items()]})
+
+
+def build_events(today, exdiv: list[dict], holidays: list[dict], days: int = 45) -> dict:
+    items = events.build(today, days, exdiv, holidays)
+    return clean({"days": days, "items": [{**e, "label": events.CATEGORIES[e["cat"]]} for e in items]})
+
+
+def optional(out: Path, name: str, build) -> None:
+    """觀察名單 / 事件是加分內容：失敗只警告，不擋市場總覽的部署。"""
+    try:
+        p = write(build(), out, name)
+        print(f"{p}  ({p.stat().st_size / 1024:.1f} KB)")
+    except Exception as e:
+        print("WARN", name, type(e).__name__, e)
+
+
 def usable(payload: dict) -> bool:
     got = sum(1 for q in payload["quotes"] if q["last"] is not None)
     return got >= len(payload["quotes"]) // 2
@@ -99,6 +121,9 @@ def main(argv: list[str]) -> int:
         return 1
     p = write(payload, out)
     print(f"{p}  ({p.stat().st_size / 1024:.1f} KB)  {payload['generated_at']}")
+    optional(out, "picks.json", lambda: build_picks(daily.run_scan()))
+    optional(out, "events.json",
+             lambda: build_events(now_tpe().date(), exchange.ex_dividends(), exchange.holidays()))
     return 0
 
 

@@ -1,0 +1,53 @@
+"""推薦績效追蹤（純函式）：名單出現後，照「隔天開盤買、持有 N 個交易日收盤賣」算實際結果。
+
+扣掉一次買賣的手續費與證交稅，並跟同期間的加權指數比。只用名單日之後的價格，不會偷看。
+"""
+from __future__ import annotations
+
+import numpy as np
+
+HORIZONS = (5, 20, 60)
+ROUND_TRIP_COST = 0.001425 * 2 + 0.003      # 手續費（未打折）買賣各一次 + 股票證交稅
+
+
+def outcome(pick_date: str, hist: dict, horizon: int) -> float | None:
+    """名單日的下一個交易日開盤 -> 第 horizon 個交易日收盤 的毛報酬；還沒到期回傳 None。"""
+    dates = hist["dates"]
+    i = int(np.searchsorted(np.array(dates, dtype=str), pick_date, side="right"))
+    j = i + horizon - 1
+    if i >= len(dates) or j >= len(dates):
+        return None
+    entry = float(hist["open"][i])
+    if not entry > 0:
+        return None
+    return float(hist["close"][j]) / entry - 1
+
+
+def evaluate(picks: list[dict], histories: dict[str, dict], bench: dict | None) -> list[dict]:
+    """每筆名單加上 r5 / r20 / r60（扣成本）與 x5 / x20 / x60（相對大盤）。"""
+    out = []
+    for p in picks:
+        row = dict(p)
+        h = histories.get(p["symbol"])
+        for n in HORIZONS:
+            r = outcome(p["data_date"], h, n) if h else None
+            b = outcome(p["data_date"], bench, n) if bench else None
+            row[f"r{n}"] = None if r is None else r - ROUND_TRIP_COST
+            row[f"x{n}"] = None if r is None or b is None else r - ROUND_TRIP_COST - b
+        out.append(row)
+    return out
+
+
+def summarize(rows: list[dict]) -> list[dict]:
+    """依清單 × 持有天數彙總：筆數、賺錢比例、平均、中位數、平均超過大盤多少。"""
+    out = []
+    for key in sorted({r["list"] for r in rows}):
+        for n in HORIZONS:
+            vals = [r[f"r{n}"] for r in rows if r["list"] == key and r[f"r{n}"] is not None]
+            if not vals:
+                continue
+            ex = [r[f"x{n}"] for r in rows if r["list"] == key and r[f"x{n}"] is not None]
+            out.append({"list": key, "horizon": n, "n": len(vals),
+                        "win": float(np.mean([v > 0 for v in vals])), "mean": float(np.mean(vals)),
+                        "median": float(np.median(vals)), "excess": float(np.mean(ex)) if ex else None})
+    return out

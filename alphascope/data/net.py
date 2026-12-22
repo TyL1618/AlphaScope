@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import ssl
 import threading
 import time
 import urllib.error
@@ -21,6 +22,7 @@ USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AlphaScope/0.1"
 _HOST_INTERVAL = {
     "www.twse.com.tw": 2.0,
     "openapi.twse.com.tw": 0.5,
+    "www.tpex.org.tw": 0.5,
     "api.finmindtrade.com": 0.4,
     "query1.finance.yahoo.com": 0.25,
     "query2.finance.yahoo.com": 0.25,
@@ -31,6 +33,18 @@ _lock = threading.Lock()
 
 class NetError(RuntimeError):
     pass
+
+
+# 證交所 / 櫃買的憑證缺 Subject Key Identifier，Python 3.13 起預設的 X509 嚴格格式檢查會直接拒絕。
+# 只對這兩個網域關掉「嚴格格式」這一項；憑證鏈與主機名稱照常驗證（等同 Python 3.12 以前的預設）。
+_RELAXED_DOMAINS = ("twse.com.tw", "tpex.org.tw")
+
+
+def ssl_context(host: str) -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    if any(host == d or host.endswith("." + d) for d in _RELAXED_DOMAINS):
+        ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return ctx
 
 
 def _throttle(host: str) -> None:
@@ -64,7 +78,7 @@ def get_bytes(url: str, params: dict | None = None, timeout: float = 20.0, retri
         _throttle(host)
         try:
             req = urllib.request.Request(url, headers=h)
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with urllib.request.urlopen(req, timeout=timeout, context=ssl_context(host)) as resp:
                 return _decode(resp.read(), resp.headers.get("Content-Encoding"))
         except urllib.error.HTTPError as e:
             last_err = e

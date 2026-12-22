@@ -283,6 +283,7 @@ QWidget#appRoot {{ background-color: {c.BG_BASE}; }}
 QWidget#sidebar {{ background-color: {c.BG_SIDEBAR}; border-right: 1px solid {c.BORDER}; }}
 QWidget#page, QScrollArea#pageScroll, QScrollArea#pageScroll > QWidget > QWidget {{ background-color: {c.BG_BASE}; }}
 QScrollArea {{ border: none; }}
+QScrollArea#navScroll, QWidget#navBox {{ background: transparent; }}
 
 QToolTip {{
     background-color: {c.BG_ELEVATED}; color: {c.TEXT_PRIMARY};
@@ -362,6 +363,7 @@ QPushButton[cls="nav"] {{
     background: transparent; border: none; border-left: 3px solid transparent; border-radius: 0;
     color: {c.TEXT_SECONDARY}; text-align: left; padding: 10px 16px; font-size: {f.MD}pt; min-height: 24px;
 }}
+QPushButton[cls="nav"][compact="true"] {{ padding: 3px 16px; min-height: 20px; }}
 QPushButton[cls="nav"]:hover {{ background: {c.BG_HOVER}; color: {c.TEXT_PRIMARY}; border-left: 3px solid {c.BORDER_BRIGHT}; }}
 QPushButton[cls="nav"]:checked {{
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {rgba(c.ACCENT, 0.22)}, stop:1 transparent);

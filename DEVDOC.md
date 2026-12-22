@@ -11,6 +11,9 @@
 
 | 頁面 | 做什麼 |
 |---|---|
+| 每日推薦 | 成交金額前 150 檔照三種固定規則（趨勢偏強 / 多頭中回檔 / 放量創新高）篩出觀察名單，附理由與風險；盤前 / 盤中 / 盤後自動掃描；績效追蹤 |
+| 持股體檢 | 輸入持股 → 集中度、相關係數、波動、Beta、歷史最大回撤、風險值與白話警示 |
+| 事件日曆 | 60 天內除權息、休市、營收 / 財報期限、台指期結算、FOMC |
 | 市場總覽 | 盤前氣氛（費半 / ADR / 美股 / 夜盤加權）、台指期日夜盤、外資台指期淨部位、大盤多空（200 日線）、國際行情磚、加權指數圖；盤中每 15 分鐘自動更新 |
 | 個股分析 | 輸入代號或名稱（模糊搜尋 3200 檔）→ K 線 + 均線 + 成交量、關鍵數字、白話體檢卡、相似歷史情境、估值 / 月營收 / 三大法人 / 融資券、配息與股數事件 |
 | 績效試算 | 一次投入 / 定期定額（含每年加碼、股利再投入）→ 過去實績（XIRR、最慘帳面）、未來 P10–P90 區間（區塊自助法蒙地卡羅）、歷史壓力測試（任一天開始持有 N 年） |
@@ -40,6 +43,10 @@
 | `alphascope/ui/widgets.py` | 小白模式、名詞彈窗 / 連結、`Card`、`StatTile`、`InsightCard`、`PageHeader`、`SymbolSearch` |
 | `alphascope/ui/worker.py` | `run_async`：QThreadPool 背景執行，generation 機制丟棄過期結果 |
 | `alphascope/ui/pages/*.py` | 六個頁面 |
+| `alphascope/daily.py` | 每日掃描流程與場次 / 重掃規則（桌面版與 Actions 共用） |
+| `alphascope/data/exchange.py` | 證交所 / 櫃買：全市場行情、估值、三大法人、除權息預告、休市日 |
+| `alphascope/data/userdata.py` | `userdata.db`：持股、歷史名單（跟股價快取分開） |
+| `alphascope/analysis/screener.py`、`tracking.py`、`events.py`、`portfolio.py` | 篩選規則、名單績效、事件日曆、持股風險（皆為純函式） |
 | `tools/make_icon.py` | 產生 `icon.ico`（16–256 七種尺寸，小尺寸自動簡化）與 `icon.png` |
 | `tools/make_splash.py` | 產生 `splash.png`（打包時的啟動畫面，build_exe.bat 每次自動跑） |
 | `tests/` | 見第 7 章 |
@@ -69,7 +76,9 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 | `.github/workflows/pages.yml` | 平日 07:30 / 14:30 / 17:30（台北）產資料並部署；push 相關檔案也會跑 |
 | `requirements-web.txt` | Actions 只裝 numpy（版本須與 requirements.txt 一致） |
 
-- 抓到的行情少於一半就讓工作失敗，網站保留上一版。
+- 抓到的行情少於一半就讓工作失敗，網站保留上一版。`picks.json`、`events.json` 失敗只警告，不擋部署。
+- 持股體檢與績效追蹤只在桌面版（資料在本機）。
+- 首次建 Pages 時，`github-pages` 環境預設只允許 `master` 部署，需把 `main` 加進 Deployment branches。
 - GitHub 排程常延遲；**公開 repo 超過 60 天沒有任何活動，排程會被自動停用**（到 Actions 頁重新啟用）。
 - FinMind 匿名額度依 IP 計，Actions 主機共用 IP 可能被限流：到 repo Settings → Secrets 加 `FINMIND_TOKEN`。
 - 行情資料版權屬原資料源，僅供自己與朋友參考。
@@ -92,7 +101,9 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 | Yahoo chart API | 國際指數、ADR、匯率、台股盤中即時 K 棒、台股備援 | |
 
 - FinMind 免費版不帶 token 也能用；額度用完回 HTTP 402，設定頁可貼 token。`TaiwanStockPriceAdj`、`CapitalReductionReferencePrice` 是付費資料集，未使用。
-- 證交所 / 櫃買 OpenAPI（MI_INDEX、T86）可連但目前未使用，預留給第 2 階段全市場掃描。
+- 證交所 / 櫃買 OpenAPI：`STOCK_DAY_ALL`、`tpex_mainboard_daily_close_quotes`（全市場行情）、`BWIBBU_ALL`（估值，僅上市）、`T86` 與 `tpex_3insti_daily_trading`（法人；櫃買只有最近一日）、`TWT48U_ALL` 與 `tpex_exright_prepost`（除權息預告）、`holidaySchedule`。日期是民國格式。
+- 每日掃描的一年日 K 用 Yahoo（150 檔約 40 秒）；任何一天漲跌超過 11% 的股票整檔剔除（資料錯誤或股數事件）。
+- FOMC 日期寫死在 `analysis/events.py`（來源 federalreserve.gov，2026-12-22 抓取），**2028 年前要補**。美國 CPI 公布日未收錄（BLS 網站拒絕程式抓取）。法說會沒有公開 API，未收錄。
 - 對外請求只帶股票代號與日期，不帶任何個人資料。
 
 ### 3.2 時間規則（台北時間）
@@ -120,6 +131,8 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 舊版 exe 旁若有 `config.json`，第一次啟動會搬過去（`settings.migrate_legacy_config()`）。
 
 ### 6.1 config.json 欄位
+持股與歷史名單在 `data\userdata.db`，**刪除會遺失**（跟可重新下載的 `alphascope.db` 不同）。
+
 `theme`（dark/light）、`ui_scale`（1.0/1.25/1.5）、`novice`、`fee_discount`（0.28 = 2.8 折）、`min_fee`、`odd_min_fee`、`slippage`、`finmind_token`、`last_symbol`、`window`（[x,y,w,h]）、`launch_count`。缺的欄位由 `settings.DEFAULTS` 補。
 
 ## 7. 測試
@@ -131,6 +144,8 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - `test_winstyle.py`：8 個拖曳方向都維持 16:9、最小寬度、`fit_16_9`。
 - `test_glossary.py`：程式碼裡引用的每個名詞 id 都存在、相關連結有效、每個名詞都有解釋。
 - `test_fundamentals.py`：營收年增 / 月增、法人連買連賣、介面倍率夾值、台指期近月與夜盤判斷。
+- `test_phase2.py`：交易所資料解析、篩選規則、追蹤進場時點與不可覆寫、事件順延、持股風險、SSL 放寬範圍。
+- `test_web.py`：匯出為合法 JSON、外殼檔案齊全、requirements-web 版本一致。
 - `test_window.py`：offscreen 建主視窗（不 show 就不連網）、16:9 與最小尺寸、主題切換、名詞跳轉。
 
 ## 8. 踩雷與刻意不做的事
@@ -143,20 +158,25 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - **pyqtgraph 裡 QGraphicsRectItem 的 pen 寬度是資料單位**：寬度 1 = 一整格，會蓋掉熱圖格子；格線一律 `setCosmetic(True)`。
 - **還沒放進版面（沒有 parent）的 widget 不可 `setVisible(True)`**：會變成獨立的小視窗，exe 啟動時在螢幕上閃一下。`ExplainLabel._set_shown()` 沒 parent 時只做隱藏。
 - 自訂座標軸（`PctAxis`、`MoneyAxis`）要 `enableAutoSIPrefix(False)`，否則 pyqtgraph 會在軸標題自動加「(x0.001)」。
+- **Python 3.14 連證交所 / 櫃買會 `CERTIFICATE_VERIFY_FAILED: Missing Subject Key Identifier`**：3.13 起預設開 `VERIFY_X509_STRICT`。`net.ssl_context()` 只對這兩個網域關掉該旗標，憑證鏈與主機名稱照常驗證。
+- 績效追蹤的原則：只記收盤定案的名單、同一資料日只記第一次、進場價用隔天開盤。改規則時不要破壞這三點。
+- 側邊欄項目多，150% 縮放下視窗高度僅約 470：`MainWindow.resizeEvent` 切換緊湊間距，導覽列另包 QScrollArea。
 - 盤中成交量是累計到目前為止，不能拿來跟整天均量比；體檢卡在盤中改標「盤中累計量」。
 - `register_theme_callback` 遇到 Qt 內建方法（如 `widget.update`）不能用 `WeakMethod`，改用 weakref 包裝。
 - 程式結束時 `novice` 單例可能比 widget 先被銷毀，斷開訊號時要吞 `RuntimeError`。
-- 刻意不做：放空、槓桿、當沖回測（目標使用者是新手長期投資）；不使用 FinMind 付費資料集；不在畫面上給「買 / 賣」指令式建議，只描述歷史統計。
+- 刻意不做：放空、槓桿、當沖回測（目標使用者是新手長期投資）；不使用 FinMind 付費資料集；不在畫面上給「買 / 賣」指令式建議，只列出符合條件的觀察名單與歷史統計；不做「把今天的熱門股回放過去」的假績效（倖存者偏差太大）。
 
 ## 9. 變更紀錄
 - 2026-12-22：由 ProjectScaffold 產生初版骨架。
 - 2026-12-22：v0.1.0 第 1 階段完成——資料層（FinMind + Yahoo、除權息自算調整）、分析 / 回測 / 試算 / 防呆、名詞百科、六個頁面、暗 / 亮主題、16:9、介面倍率、icon、測試、onefile 打包。
+- 2026-12-22：PWA 準備（唯讀市場總覽 + GitHub Actions 部署），公開 repo。
+- 2026-12-22：v0.2.0 第 2 階段——每日推薦與績效追蹤、事件日曆、持股風險體檢；手機版加觀察名單與日曆。
 
 ## 10. 開發排程
 | 階段 | 內容 | 狀態 |
 |---|---|---|
 | 1 | 資料層、個股分析、績效試算（DCA / 蒙地卡羅 / 壓力測試）、策略實驗室（9 模板 + 防呆 + 熱圖）、市場總覽、名詞百科、設定、exe 打包 | 完成（v0.1.0） |
-| 2 | 每日推薦（盤前 / 盤中 / 盤後掃描，證交所 + 櫃買全市場盤後資料）與**推薦績效追蹤**（推薦後 5 / 20 / 60 日實際表現，避免自我感覺良好）；事件日曆（除權息、法說會、財報、FOMC / CPI）；持股風險體檢（集中度、相關性、最大可能虧損） | 待做 |
+| 2 | 每日推薦（盤前 / 盤中 / 盤後掃描，證交所 + 櫃買全市場盤後資料）與**推薦績效追蹤**（推薦後 5 / 20 / 60 日實際表現，避免自我感覺良好）；事件日曆（除權息、財報、FOMC；法說會與 CPI 未收錄）；持股風險體檢（集中度、相關性、最大可能虧損） | 完成（v0.2.0） |
 | 3 | 紙上交易 + 交易日記（每筆記錄理由與情緒，事後檢討）；積木式策略編輯器（條件積木組合，取代固定模板）；Telegram 推播（盤前摘要、持股異常、推薦清單） | 待做 |
-| 4 | PWA（Android / iOS 朋友用手機看）：靜態網頁 + GitHub Actions 每日產生 JSON 資料，部署 GitHub Pages；只讀檢視（市場總覽、個股、試算），重運算留在 exe | 待做 |
+| 4 | PWA（Android / iOS 朋友用手機看）：靜態網頁 + GitHub Actions 每日產生 JSON 資料，部署 GitHub Pages；只讀檢視（市場總覽、個股、試算），重運算留在 exe | 部分完成：市場總覽、觀察名單、日曆；個股與試算待做 |
 | 5 | 機器學習（LightGBM，嚴格 walk-forward 驗證、特徵重要度白話化）；美股支援 | 待做 |

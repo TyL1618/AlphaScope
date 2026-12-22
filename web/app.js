@@ -120,7 +120,55 @@ function render(d) {
   app.append(el("h2", { text: "國際行情" }), el("div", { class: "grid" }, ...tiles));
 }
 
+function renderPicks(d) {
+  const box = $("picks");
+  box.replaceChildren(
+    el("p", { class: "muted", text: `${d.session}掃描｜資料日 ${d.data_date}｜分析成交最熱的 ${d.analysed} 檔` }),
+    el("p", { class: "explain", text: "這是照固定規則篩出的觀察名單，不是買賣建議。先看理由和風險。" }));
+  for (const list of d.lists) {
+    const rows = list.items.map((p) => el("div", {},
+      el("div", { class: "row" },
+        el("strong", { text: `${p.id}　${p.name}` }),
+        el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　${pct(p.chg_pct)}` })),
+      ...p.reasons.map((t) => el("div", { class: "muted", text: "・" + t })),
+      ...p.risks.map((t) => el("div", { class: "warn", text: "⚠ " + t }))));
+    box.append(el("section", { class: "card" },
+      el("h2", { text: list.title }), el("p", { class: "muted", text: list.rule }),
+      rows.length ? el("div", { class: "list" }, ...rows) : el("p", { class: "muted", text: "目前沒有符合條件的股票。" })));
+  }
+}
+
+function renderEvents(d) {
+  const rows = d.items.map((e) => el("div", {},
+    el("div", { class: "row" },
+      el("strong", { text: e.title }), el("span", { class: "muted num", text: e.date.slice(5) })),
+    el("div", { class: "muted", text: `${e.label}｜${e.note}` })));
+  $("events").replaceChildren(el("section", { class: "card" },
+    el("h2", { text: `接下來 ${d.days} 天` }), el("div", { class: "list" }, ...rows)));
+}
+
+async function loadExtra(id, file, draw) {
+  try {
+    const res = await fetch("data/" + file, { cache: "no-cache" });
+    if (!res.ok) throw new Error(res.status);
+    draw(await res.json());
+  } catch (e) {
+    $(id).replaceChildren(el("p", { class: "muted", text: "這次沒有抓到資料，下次更新時再看。" }));
+  }
+}
+
+for (const btn of document.querySelectorAll("nav button")) {
+  btn.addEventListener("click", () => {
+    for (const other of document.querySelectorAll("nav button")) {
+      other.setAttribute("aria-pressed", String(other === btn));
+      $(other.dataset.tab).hidden = other !== btn;
+    }
+  });
+}
+
 async function load() {
+  loadExtra("picks", "picks.json", renderPicks);
+  loadExtra("events", "events.json", renderEvents);
   try {
     const res = await fetch("data/market.json", { cache: "no-cache" });
     if (!res.ok) throw new Error(res.status);

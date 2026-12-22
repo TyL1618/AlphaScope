@@ -1,0 +1,138 @@
+"""每日掃描的流程：全市場行情 → 取成交金額最大的前 N 檔 → 抓一年日 K → 套篩選規則。
+
+不需要 Qt、不寫資料庫，桌面版與 GitHub Actions 共用。
+歷史價格這裡用 Yahoo（一次一檔、快，一年內資料夠用；超過漲跌幅的異常跳動會在 screener 裡剔除）。
+"""
+from __future__ import annotations
+
+import datetime as dt
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+
+from alphascope.analysis import screener
+from alphascope.data import exchange, sources
+from alphascope.data.net import NetError
+from alphascope.data.service import now_tpe
+
+UNIVERSE_SIZE = 150          # 只掃成交金額最大的這麼多檔（流動性夠、也不會把資料源打爆）
+MIN_VALUE = 1e8              # 成交金額低於 1 億不看
+INST_DAYS = 5
+
+
+def session_name(now: dt.datetime | None = None) -> str:
+    now = now or now_tpe()
+    m = now.hour * 60 + now.minute
+    if now.weekday() >= 5:
+        return "休市"
+    if m < 9 * 60:
+        return "盤前"
+    return "盤中" if m <= 13 * 60 + 35 else "盤後"
+
+
+def is_complete(data_date: str, now: dt.datetime | None = None) -> bool:
+    """這一天的 K 棒是否已經收盤定案（只有定案的名單才列入績效追蹤）。"""
+    now = now or now_tpe()
+    today = now.date().isoformat()
+    return bool(data_date) and (data_date < today or (data_date == today and now.hour * 60 + now.minute >= 14 * 60 + 30))
+
+
+def needs_rescan(scan: dict | None, now: dt.datetime | None = None) -> bool:
+    """盤前 / 盤中 / 盤後各掃一次；盤中每 30 分鐘更新；週末沿用上次。"""
+    if not scan:
+        return True
+    now = now or now_tpe()
+    if now.weekday() >= 5:
+        return False
+    at = dt.datetime.fromisoformat(scan["scanned_at"])
+    session = session_name(now)
+    if at.date() != now.date() or scan.get("session") != session:
+        return True
+    age = (now - at).total_seconds()
+    if session == "盤中":
+        return age > 30 * 60
+    # 盤後剛收盤時資料可能還沒定案：14:30 以後再掃一次
+    return session == "盤後" and not scan.get("complete") and is_complete(now.date().isoformat(), now) and age > 30 * 60
+
+
+def pick_universe(snapshot: list[dict], size: int = UNIVERSE_SIZE) -> list[dict]:
+    liquid = [s for s in snapshot if s["value"] >= MIN_VALUE and s["close"] >= 10]
+    return sorted(liquid, key=lambda s: -s["value"])[:size]
+
+
+def yahoo_history(sym: str, range_: str = "1y") -> dict:
+    """{dates, open, close, volume}，失敗丟 NetError。"""
+    rows = sources.yahoo_chart(sym, range_=range_)["rows"]
+    if not rows:
+        raise NetError(f"{sym} 沒有資料")
+    d, o, _h, _l, c, v = zip(*rows)
+    return {"dates": list(d), "open": np.array(o, float), "close": np.array(c, float), "volume": np.array(v, float)}
+
+
+def fetch_histories(syms: dict[str, str], fetch=yahoo_history) -> dict[str, dict]:
+    """{代號: yahoo代號} -> {代號: history}；個別失敗略過。"""
+    def one(item):
+        sid, sym = item
+        try:
+            return sid, fetch(sym)
+        except (NetError, ValueError, KeyError):
+            return sid, None
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return {sid: h for sid, h in pool.map(one, syms.items()) if h is not None}
+
+
+def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
+    errors: list[str] = []
+    progress("抓全市場行情…")
+    snapshot = exchange.market_snapshot()
+    universe = pick_universe(snapshot, size)
+
+    progress(f"抓 {len(universe)} 檔的一年日 K…")
+    syms = {s["id"]: sources.yahoo_symbol(s["id"], s["market"]) for s in universe}
+    hist = fetch_histories(syms)
+    if len(hist) < len(universe) // 2:
+        raise NetError(f"歷史股價只抓到 {len(hist)} / {len(universe)} 檔，資料源可能限流，請稍後再試")
+
+    data_date = max(h["dates"][-1] for h in hist.values())
+    # 停牌、資料沒更新到最新的股票不列入
+    hist = {k: h for k, h in hist.items() if h["dates"][-1] == data_date}
+
+    progress("抓三大法人…")
+    inst: dict[str, tuple] = {}
+    inst_days: dict[str, int] = {}
+    trade_dates = sorted({d for h in hist.values() for d in h["dates"][-INST_DAYS - 2:]}, reverse=True)
+    got = 0
+    for d in trade_dates:
+        if got >= INST_DAYS:
+            break
+        try:
+            day = exchange.institutional_twse(d)
+        except NetError as e:
+            errors.append(str(e))
+            break
+        if not day:
+            continue
+        got += 1
+        for sid, (f, t) in day.items():
+            a, b = inst.get(sid, (0.0, 0.0))
+            inst[sid] = (a + f, b + t)
+            inst_days[sid] = got
+    try:
+        for sid, v in exchange.institutional_tpex().items():
+            inst[sid], inst_days[sid] = v, 1
+    except NetError as e:
+        errors.append(str(e))
+
+    try:
+        vals = exchange.valuations()
+    except NetError as e:
+        vals = {}
+        errors.append(str(e))
+
+    lists = screener.screen(universe, {k: (h["close"], h["volume"]) for k, h in hist.items()},
+                            inst, inst_days, vals)
+    now = now_tpe()
+    return {"scanned_at": now.isoformat(timespec="minutes"), "session": session_name(now),
+            "data_date": data_date, "complete": is_complete(data_date, now),
+            "universe": len(universe), "analysed": len(hist), "lists": lists, "errors": errors}

@@ -29,6 +29,9 @@
 - QSS 不能用透明邊框畫三角形；箭頭用 `theme._arrow_files()` 產生的 PNG。
 - 新增名詞引用（`term_link` / `HelpButton` / `term=`）前先在 `glossary.py` 補名詞，否則 `test_glossary.py` 會紅燈。
 - 頁面耗時工作一律走 `ui/worker.run_async()`，不要在主執行緒連網。
+- 名單績效追蹤三原則：只記收盤定案、同一資料日只記第一次、隔天開盤進場（`data/userdata.py`、`analysis/tracking.py`）。
+- 連證交所 / 櫃買要走 `net.ssl_context()`，不要整個關掉憑證驗證。
+- `userdata.db` 是使用者資料（持股、名單紀錄），不可當快取清掉。
 - 不做放空 / 槓桿 / 當沖；畫面只描述歷史統計，不下「買 / 賣」指令。
 
 ## DEVDOC 索引

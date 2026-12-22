@@ -1,0 +1,62 @@
+"""使用者自己的資料（持股、歷史名單）：userdata.db。跟股價快取分開，刪快取資料庫不會弄丟。"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS holdings (symbol TEXT PRIMARY KEY, shares REAL NOT NULL, cost REAL);
+CREATE TABLE IF NOT EXISTS picks (
+    data_date TEXT NOT NULL, list TEXT NOT NULL, symbol TEXT NOT NULL,
+    name TEXT, market TEXT, price REAL, reasons TEXT,
+    PRIMARY KEY (data_date, list, symbol)
+);
+"""
+
+
+class UserData:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self._conn()) as c, c:
+            c.executescript(SCHEMA)
+
+    def _conn(self) -> sqlite3.Connection:
+        return sqlite3.connect(str(self.path), timeout=30)     # 操作很少，每次開一條，跨執行緒最單純
+
+    # ───── 持股 ─────
+    def holdings(self) -> list[dict]:
+        with closing(self._conn()) as c:
+            rows = c.execute("SELECT symbol,shares,cost FROM holdings ORDER BY symbol").fetchall()
+        return [{"symbol": s, "shares": n, "cost": k} for s, n, k in rows]
+
+    def set_holding(self, symbol: str, shares: float, cost: float | None = None) -> None:
+        with closing(self._conn()) as c, c:
+            c.execute("INSERT OR REPLACE INTO holdings(symbol,shares,cost) VALUES (?,?,?)", (symbol, shares, cost))
+
+    def remove_holding(self, symbol: str) -> None:
+        with closing(self._conn()) as c, c:
+            c.execute("DELETE FROM holdings WHERE symbol=?", (symbol,))
+
+    # ───── 名單紀錄 ─────
+    def record_scan(self, scan: dict) -> int:
+        """收盤定案的掃描才記；同一個資料日只記第一次（避免多掃幾次挑好看的）。回傳新增筆數。"""
+        if not scan.get("complete"):
+            return 0
+        with closing(self._conn()) as c, c:
+            if c.execute("SELECT 1 FROM picks WHERE data_date=? LIMIT 1", (scan["data_date"],)).fetchone():
+                return 0
+            rows = [(scan["data_date"], key, p["id"], p["name"], p["market"], p["close"],
+                     json.dumps(p["reasons"], ensure_ascii=False))
+                    for key, items in scan["lists"].items() for p in items]
+            c.executemany("INSERT OR IGNORE INTO picks(data_date,list,symbol,name,market,price,reasons) "
+                          "VALUES (?,?,?,?,?,?,?)", rows)
+            return len(rows)
+
+    def picks(self, since: str = "") -> list[dict]:
+        with closing(self._conn()) as c:
+            rows = c.execute("SELECT data_date,list,symbol,name,market,price FROM picks "
+                             "WHERE data_date>=? ORDER BY data_date DESC, list, symbol", (since,)).fetchall()
+        return [dict(zip(("data_date", "list", "symbol", "name", "market", "price"), r)) for r in rows]

@@ -1,0 +1,240 @@
+"""每日推薦：三種型態的觀察名單（附理由與風險）＋過去名單的實際表現。"""
+from __future__ import annotations
+
+import datetime as dt
+
+from PyQt6.QtCore import QTimer, Qt
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QTabWidget, QVBoxLayout, QWidget
+
+from alphascope import daily
+from alphascope.analysis import market as mk
+from alphascope.analysis import screener, tracking
+from alphascope.data import sources
+from alphascope.data.service import now_tpe
+from alphascope.theme import Colors, change_color, register_themed
+from alphascope.ui import widgets as W
+from alphascope.ui.pages.stock_page import cell, table
+from alphascope.ui.worker import run_async
+
+CACHE_KEY = "daily:scan"
+TERMS = {"trend": "trend", "pullback": "mean_reversion", "breakout": "breakout"}
+
+
+class PickRow(QFrame):
+    def __init__(self, pick: dict, go):
+        super().__init__()
+        self.setObjectName("card")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(3)
+        head = QHBoxLayout()
+        head.addWidget(W.label(f"{pick['id']}　{pick['name']}", bold=True))
+        head.addStretch(1)
+        price = W.label(f"{pick['close']:,.2f}　{pick['chg_pct']:+.2%}", mono=True, bold=True)
+        register_themed(price, lambda v=pick["chg_pct"]: f"color: {change_color(v)};")
+        head.addWidget(price)
+        lay.addLayout(head)
+        for text in pick["reasons"]:
+            lay.addWidget(W.label("・" + text, "secondary", wrap=True))
+        for text in pick["risks"]:
+            warn = W.label("⚠ " + text, wrap=True)
+            register_themed(warn, lambda: f"color: {Colors.WARNING};")
+            lay.addWidget(warn)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        btn = QPushButton("看分析 →")
+        btn.setProperty("cls", "ghost")
+        btn.clicked.connect(lambda: go("stock", symbol=pick["id"]))
+        row.addWidget(btn)
+        lay.addLayout(row)
+
+
+class PicksPage(QWidget):
+    def __init__(self, ctx):
+        super().__init__()
+        self.ctx = ctx
+        self.scan = None
+        self._busy = False
+        self.setMinimumSize(940, 760)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 16, 22, 16)
+        lay.setSpacing(10)
+        lay.addWidget(W.PageHeader("每日推薦", "照固定規則掃描成交最熱的 150 檔，列出符合型態的股票、理由和風險。"))
+
+        bar = QHBoxLayout()
+        self.info = W.label("尚未掃描", "secondary", wrap=True)
+        bar.addWidget(self.info, 1)
+        self.btn = QPushButton("重新掃描")
+        self.btn.setProperty("cls", "primary")
+        self.btn.clicked.connect(lambda: self.run_scan())
+        bar.addWidget(self.btn)
+        lay.addLayout(bar)
+
+        self.banner = W.label("", wrap=True, bold=True)
+        register_themed(self.banner, lambda: f"color: {Colors.WARNING};")
+        self.banner.setVisible(False)
+        lay.addWidget(self.banner)
+        lay.addWidget(W.ExplainLabel(
+            "這是「符合條件的觀察名單」，不是買賣建議。先看理由和風險，再到個股分析確認，"
+            "也到「績效追蹤」看看這套規則過去到底準不準。"))
+
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._build_lists(), "觀察名單")
+        self.tabs.addTab(self._build_track(), "績效追蹤")
+        self.tabs.currentChanged.connect(lambda i: i == 1 and self.load_tracking())
+        lay.addWidget(self.tabs, 1)
+
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.auto_scan)
+
+    # ───── 版面 ─────
+    def _build_lists(self) -> QWidget:
+        w = QWidget()
+        h = QHBoxLayout(w)
+        h.setSpacing(10)
+        self.columns: dict[str, QVBoxLayout] = {}
+        for key, (title, rule) in screener.LISTS.items():
+            card = W.Card(title, TERMS[key])
+            card.add(W.label(rule, "muted", wrap=True))
+            col = QVBoxLayout()
+            col.setSpacing(8)
+            card.add(col)
+            card.outer.addStretch(1)
+            self.columns[key] = col
+            h.addWidget(card, 1)
+        return w
+
+    def _build_track(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        self.track_note = W.label("", "secondary", wrap=True)
+        v.addWidget(self.track_note)
+        v.addWidget(W.ExplainLabel(
+            "算法：名單出現後「隔天開盤買、持有 5 / 20 / 60 個交易日收盤賣」，扣掉手續費與證交稅（約 0.59%），"
+            "再跟同期間的加權指數比。超過大盤是正的，才代表挑股有比直接買大盤好。"
+            "只有收盤定案後的第一次掃描會記錄下來，事後不能修改。"))
+        self.sum_table = table(["名單", "持有天數", "筆數", "賺錢比例", "平均報酬", "中位數", "比大盤"], 200)
+        v.addWidget(self.sum_table, 2)
+        self.detail_table = table(["名單日", "名單", "股票", "當時價", "5 日", "20 日", "60 日"], 220, fit=True)
+        v.addWidget(self.detail_table, 3)
+        return w
+
+    # ───── 掃描 ─────
+    def on_show(self, **kw):
+        if self.scan is None:
+            cached, _ = self.ctx.service.store.get_cache_any_age(CACHE_KEY)
+            if cached:
+                self.render(cached)
+        self.auto_scan()
+
+    def start_auto(self):
+        """主視窗顯示後呼叫：之後每 10 分鐘看一次要不要重掃（盤前 / 盤中 / 盤後）。"""
+        self.timer.start(10 * 60 * 1000)
+        QTimer.singleShot(8000, self.auto_scan)
+
+    def auto_scan(self):
+        if self.scan is None:
+            self.scan, _ = self.ctx.service.store.get_cache_any_age(CACHE_KEY)
+            if self.scan:
+                self.render(self.scan)
+        if daily.needs_rescan(self.scan):
+            self.run_scan()
+
+    def run_scan(self):
+        if self._busy:
+            return
+        self._busy = True
+        self.btn.setEnabled(False)
+        self.info.setText("掃描中，大約需要一分鐘…（抓全市場行情、150 檔日 K、三大法人）")
+        run_async(self, self._work, on_done=self._done, on_error=self._fail, key="scan")
+
+    def _work(self):
+        scan = daily.run_scan()
+        try:
+            twii = self.ctx.service.get_prices("^TWII")
+        except Exception:
+            twii = None
+        reg = mk.regime(twii)
+        scan["regime"] = reg.get("label", "") if reg.get("ok") else ""
+        return scan
+
+    def _done(self, scan):
+        self._busy = False
+        self.btn.setEnabled(True)
+        self.ctx.service.store.set_cache(CACHE_KEY, scan)
+        added = self.ctx.userdata.record_scan(scan)
+        self.render(scan)
+        self.ctx.status(f"每日掃描完成（{scan['analysed']} 檔）" + (f"，已記錄 {added} 筆供追蹤" if added else ""), 8000)
+
+    def _fail(self, msg):
+        self._busy = False
+        self.btn.setEnabled(True)
+        self.info.setText("掃描失敗：" + msg.splitlines()[0])
+
+    def render(self, scan: dict):
+        self.scan = scan
+        at = dt.datetime.fromisoformat(scan["scanned_at"])
+        note = "盤中資料尚未收盤，成交量是累計到現在" if scan["session"] == "盤中" else (
+            "名單以最近一個收盤日為準")
+        self.info.setText(f"{scan['session']}掃描｜{at:%m/%d %H:%M}｜資料日 {scan['data_date']}｜"
+                          f"分析 {scan['analysed']} 檔｜{note}")
+        bear = scan.get("regime") == "空頭"
+        self.banner.setText("大盤目前偏空：順勢和突破型態失敗的機率比平常高，寧可少做。" if bear else "")
+        self.banner.setVisible(bear)
+        for key, col in self.columns.items():
+            W.clear_layout(col)
+            items = scan["lists"].get(key, [])
+            if not items:
+                col.addWidget(W.label("今天沒有符合條件的股票。沒有機會也是一種訊息，不用硬找。", "muted", wrap=True))
+            for pick in items:
+                col.addWidget(PickRow(pick, self.ctx.go))
+
+    # ───── 績效追蹤 ─────
+    def load_tracking(self):
+        since = (now_tpe().date() - dt.timedelta(days=360)).isoformat()
+        picks = self.ctx.userdata.picks(since)
+        if not picks:
+            self.track_note.setText("還沒有紀錄。收盤後（14:30 以後）掃描一次，名單就會存下來；"
+                                    "滿 5 個交易日後開始看得到結果。")
+            return
+        self.track_note.setText(f"計算中…（{len(picks)} 筆紀錄）")
+
+        def work():
+            syms = {p["symbol"]: sources.yahoo_symbol(p["symbol"], p["market"]) for p in picks}
+            syms["^TWII"] = "^TWII"
+            hist = daily.fetch_histories(syms)
+            return tracking.evaluate(picks, hist, hist.get("^TWII"))
+
+        run_async(self, work, on_done=self._show_tracking,
+                  on_error=lambda m: self.track_note.setText("計算失敗：" + m.splitlines()[0]), key="track")
+
+    def _show_tracking(self, rows):
+        days = len({r["data_date"] for r in rows})
+        matured = sum(1 for r in rows if r["r5"] is not None)
+        self.track_note.setText(f"共 {days} 天、{len(rows)} 筆紀錄，其中 {matured} 筆已滿 5 個交易日。"
+                                + ("　樣本少於 30 筆時，數字參考價值很低。" if matured < 30 else ""))
+
+        def pct(v):
+            return cell("—" if v is None else f"{v:+.1%}", None if v is None else change_color(v))
+
+        self.sum_table.setRowCount(0)
+        for s in tracking.summarize(rows):
+            i = self.sum_table.rowCount()
+            self.sum_table.insertRow(i)
+            self.sum_table.setItem(i, 0, cell(screener.LISTS[s["list"]][0], align_right=False))
+            self.sum_table.setItem(i, 1, cell(f"{s['horizon']} 日"))
+            self.sum_table.setItem(i, 2, cell(str(s["n"])))
+            self.sum_table.setItem(i, 3, cell(f"{s['win']:.0%}"))
+            self.sum_table.setItem(i, 4, pct(s["mean"]))
+            self.sum_table.setItem(i, 5, pct(s["median"]))
+            self.sum_table.setItem(i, 6, pct(s["excess"]))
+        self.detail_table.setRowCount(0)
+        for r in rows[:300]:
+            i = self.detail_table.rowCount()
+            self.detail_table.insertRow(i)
+            self.detail_table.setItem(i, 0, cell(r["data_date"], align_right=False))
+            self.detail_table.setItem(i, 1, cell(screener.LISTS[r["list"]][0], align_right=False))
+            self.detail_table.setItem(i, 2, cell(f"{r['symbol']} {r['name']}", align_right=False))
+            self.detail_table.setItem(i, 3, cell(f"{r['price']:,.2f}"))
+            for col, n in ((4, 5), (5, 20), (6, 60)):
+                self.detail_table.setItem(i, col, pct(r[f"r{n}"]))

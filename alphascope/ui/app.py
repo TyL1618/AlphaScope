@@ -20,6 +20,7 @@ from alphascope import winstyle
 from alphascope.backtest.costs import CostModel
 from alphascope.data.service import DataService
 from alphascope.data.store import Store
+from alphascope.data.userdata import UserData
 from alphascope.theme import Colors, Fonts, register_theme_callback, theme_manager
 from alphascope.ui import widgets as W
 from alphascope.ui.worker import run_async
@@ -33,6 +34,7 @@ class Ctx:
         self.service = service
         self.cfg = cfg
         self.symbols: list[dict] = []
+        self.userdata = UserData(service.store.path.with_name("userdata.db"))
 
     def costs(self) -> CostModel:
         return CostModel.from_settings(self.cfg)
@@ -82,9 +84,12 @@ class Logo(QWidget):
 class MainWindow(QMainWindow):
     PAGES = [
         ("market", "市場總覽", "盤前 / 盤後一眼看懂"),
+        ("picks", "每日推薦", "盤前 / 盤中 / 盤後觀察名單"),
         ("stock", "個股分析", "輸入代號，白話體檢"),
+        ("portfolio", "持股體檢", "風險集中在哪裡"),
         ("calc", "績效試算", "定期定額 / 未來區間"),
         ("lab", "策略實驗室", "回測 + 防呆警報"),
+        ("events", "事件日曆", "除權息 / 財報 / 休市"),
         ("glossary", "名詞百科", "看不懂就查這裡"),
         ("settings", "設定", "主題 / 字級 / 手續費"),
     ]
@@ -115,6 +120,11 @@ class MainWindow(QMainWindow):
         sv.setContentsMargins(0, 8, 0, 10)
         sv.setSpacing(2)
         sv.addWidget(Logo("AlphaScope", APP_VERSION))
+        nav_box = QWidget()
+        nav_box.setObjectName("navBox")
+        nv = QVBoxLayout(nav_box)
+        nv.setContentsMargins(0, 0, 0, 0)
+        nv.setSpacing(2)
         self.nav = QButtonGroup(self)
         self.nav.setExclusive(True)
         self.nav_btns: dict[str, QPushButton] = {}
@@ -127,8 +137,14 @@ class MainWindow(QMainWindow):
             b.clicked.connect(lambda _=False, p=pid: self.navigate(p))
             self.nav.addButton(b)
             self.nav_btns[pid] = b
-            sv.addWidget(b)
-        sv.addStretch(1)
+            nv.addWidget(b)
+        nv.addStretch(1)
+        nav_scroll = QScrollArea()          # 視窗很矮（高倍率縮放）時導覽列可捲動，不會疊到標題
+        nav_scroll.setObjectName("navScroll")
+        nav_scroll.setWidgetResizable(True)
+        nav_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        nav_scroll.setWidget(nav_box)
+        sv.addWidget(nav_scroll, 1)
         self.theme_btn = QPushButton()
         self.theme_btn.setProperty("cls", "ghost")
         self.theme_btn.clicked.connect(self.toggle_theme)
@@ -160,13 +176,17 @@ class MainWindow(QMainWindow):
     # ───── 頁面 ─────
     def _build_pages(self):
         from alphascope.ui.pages.calc_page import CalcPage
+        from alphascope.ui.pages.events_page import EventsPage
+        from alphascope.ui.pages.picks_page import PicksPage
+        from alphascope.ui.pages.portfolio_page import PortfolioPage
         from alphascope.ui.pages.glossary_page import GlossaryPage
         from alphascope.ui.pages.lab_page import LabPage
         from alphascope.ui.pages.market_page import MarketPage
         from alphascope.ui.pages.settings_page import SettingsPage
         from alphascope.ui.pages.stock_page import StockPage
         classes = {"market": MarketPage, "stock": StockPage, "calc": CalcPage, "lab": LabPage,
-                   "glossary": GlossaryPage, "settings": SettingsPage}
+                   "glossary": GlossaryPage, "settings": SettingsPage,
+                   "picks": PicksPage, "portfolio": PortfolioPage, "events": EventsPage}
         for pid, _, _ in self.PAGES:
             page = classes[pid](self.ctx)
             page.setObjectName("page")
@@ -271,6 +291,14 @@ class MainWindow(QMainWindow):
             c = scr.availableGeometry().center()
             self.move(c.x() - (w + fw) // 2, c.y() - (h + fh) // 2)
 
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        compact = "true" if self.height() < 620 else "false"
+        for b in self.nav_btns.values():
+            if b.property("compact") != compact:
+                b.setProperty("compact", compact)
+                W.repolish(b)
+
     def showEvent(self, ev):
         super().showEvent(ev)
         winstyle.apply_window_chrome(self)
@@ -279,6 +307,7 @@ class MainWindow(QMainWindow):
             self._started = True
             QTimer.singleShot(0, lambda: self.navigate("market"))
             QTimer.singleShot(50, self._load_symbols)
+            self.pages["picks"].start_auto()      # 盤前 / 盤中 / 盤後自動掃描
 
     def nativeEvent(self, event_type, message):
         if sys.platform == "win32" and event_type == b"windows_generic_MSG":

@@ -65,3 +65,19 @@ def test_web_requirements_match_main():
     pins = lambda f: {l.split("#")[0].strip() for l in (ROOT / f).read_text(encoding="utf-8").splitlines()
                       if "==" in l and not l.startswith("#")}
     assert pins("requirements-web.txt") <= pins("requirements.txt")
+
+
+def test_picks_and_events_payloads(tmp_path, monkeypatch, capsys):
+    scan = {"scanned_at": "2026-12-21T15:00+08:00", "session": "盤後", "data_date": "2026-12-21", "analysed": 1,
+            "lists": {"trend": [{"id": "2330", "close": float("nan"), "reasons": [], "risks": []}]}}
+    picks = export_web.build_picks(scan)
+    assert [x["key"] for x in picks["lists"]] == ["trend", "pullback", "breakout"]
+    assert picks["lists"][0]["items"][0]["close"] is None
+    ev = export_web.build_events(__import__("datetime").date(2027, 1, 1), [], [])
+    assert ev["items"] and ev["items"][0]["label"]
+
+    def boom():
+        raise OSError("blocked")
+
+    export_web.optional(tmp_path, "picks.json", boom)        # 失敗只警告
+    assert not (tmp_path / "picks.json").exists() and "WARN" in capsys.readouterr().out

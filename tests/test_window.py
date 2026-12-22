@@ -32,7 +32,7 @@ def win(qapp, monkeypatch, tmp_path):
 def test_main_window_builds(win):
     assert APP_VERSION in win.windowTitle()
     assert not win.windowIcon().isNull(), "視窗左上角圖示沒載入（icon.ico 缺或 resource_path 錯）"
-    assert set(win.pages) == {"market", "stock", "calc", "lab", "glossary", "settings"}
+    assert set(win.pages) == {"market", "picks", "stock", "portfolio", "calc", "lab", "events", "glossary", "settings"}
 
 
 def test_window_is_16_9_and_has_minimum(win):
