@@ -160,27 +160,44 @@ class StockPage(QWidget):
             row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
-        v.addWidget(W.label("「碰到機率」＝期間內曾經到過這個價。「賺錢機率 / 平均賺賠」＝掛這個價，一到就賣（沒到就期滿賣）的結果。"
-                            "「—」＝幾乎到不了（不到 5%），等於抱到期，看下面的對照組。",
-                            "muted", wrap=True))
+        v.addWidget(W.label("「機率」＝期間內價格曾經到過這個價的機率，不代表收盤還在那裡。", "muted", wrap=True))
         tables = QHBoxLayout()
-        self.up_table = table(["漲到", "價位", "碰到機率", "賺錢機率", "平均賺賠"], 205)
-        self.down_table = table(["跌到", "價位", "碰到機率"], 205)
-        tables.addWidget(self.up_table, 5)
-        tables.addWidget(self.down_table, 3)
+        self.up_table = table(["漲到", "價位", "機率"], 205)
+        self.down_table = table(["跌到", "價位", "機率"], 205)
+        tables.addWidget(self.up_table, 1)
+        tables.addWidget(self.down_table, 1)
         v.addLayout(tables)
+        self.compare_btn = QPushButton("▶ 該掛多少賣？比較一下")
+        self.compare_btn.setProperty("cls", "chip")
+        self.compare_btn.setCheckable(True)
+        self.compare_btn.toggled.connect(self._toggle_compare)
+        v.addWidget(self.compare_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.compare_box = QWidget()
+        cv = QVBoxLayout(self.compare_box)
+        cv.setContentsMargins(0, 0, 0, 0)
+        cv.addWidget(W.label("買進後掛著這個價賣，到了就成交，沒到就在期滿時賣掉。「最後有賺」＝照這樣做，賣掉時是賺錢的比例；"
+                             "「平均每次」＝賺的賠的全部平均，已扣手續費與證交稅。幾乎到不了的價位不列。", "muted", wrap=True))
+        self.compare_table = table(["掛賣在", "最後有賺", "平均每次"], 205)
+        cv.addWidget(self.compare_table)
         self.reach_hold = W.label("", wrap=True)
-        v.addWidget(self.reach_hold)
+        cv.addWidget(self.reach_hold)
+        self.compare_box.setVisible(False)
+        v.addWidget(self.compare_box)
         self.reach_note = W.label("", "muted", wrap=True)
         v.addWidget(self.reach_note)
         v.addStretch(1)
         self.reach_data = {"ok": False}
         return w
 
+    def _toggle_compare(self, on: bool):
+        self.compare_btn.setText(("▼" if on else "▶") + " 該掛多少賣？比較一下")
+        self.compare_box.setVisible(on)
+
     def _show_reach(self):
         d = self.reach_data
         self.up_table.setRowCount(0)
         self.down_table.setRowCount(0)
+        self.compare_table.setRowCount(0)
         rows = {r["days"]: r for r in d.get("rows", [])}
         r = rows.get(self.reach_group.checkedId())
         if not r:
@@ -194,11 +211,14 @@ class StockPage(QWidget):
                 t.setItem(i, 0, cell(f"{'+' if sign > 0 else '-'}{x['pct']:.0%}", change_color(sign), align_right=False))
                 t.setItem(i, 1, cell(f"{x['price']:,.2f}"))
                 t.setItem(i, 2, cell(x["chance"]))
-                if sign > 0:
-                    t.setItem(i, 3, cell("—" if x["rare"] else f"{x['win']:.0%}"))
-                    t.setItem(i, 4, cell("—") if x["rare"] else cell(f"{x['mean']:+.1%}", change_color(x["mean"])))
-        self.reach_hold.setText(f"對照組「抱著不設目標，{r['label']}後賣」：賺錢比例 {r['hold']['win']:.0%}、"
-                                f"平均 {r['hold']['mean']:+.1%}。{r['verdict']}")
+        compare = [(f"+{x['pct']:.0%}", x["win"], x["mean"]) for x in r["up"] if not x["rare"]]
+        compare.append(("不掛，抱到期", r["hold"]["win"], r["hold"]["mean"]))
+        for i, (name, win, mean) in enumerate(compare):
+            self.compare_table.insertRow(i)
+            self.compare_table.setItem(i, 0, cell(name, align_right=False))
+            self.compare_table.setItem(i, 1, cell(f"{win:.0%}"))
+            self.compare_table.setItem(i, 2, cell(f"{mean:+.1%}", change_color(mean)))
+        self.reach_hold.setText(r["verdict"])
         self.reach_note.setText(d["note"])
 
     def _build_analog_tab(self) -> QWidget:

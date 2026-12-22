@@ -140,8 +140,7 @@ def lookup(table: dict | None, close: np.ndarray) -> dict:
                               for x, p in zip(DOWN, b["down"])]})
     lo, hi = VOL_EDGES[k], VOL_EDGES[k + 1]
     group = f"{lo:.0%} 以上" if hi > 10 else f"{hi:.0%} 以下" if lo == 0 else f"{lo:.0%}～{hi:.0%}"
-    note = (f"這檔最近的年化波動是 {vol:.0%}，表格用的是波動 {group} 的股票過去的實際走勢，不是預測這家公司。"
-            "「碰到」指期間內最高 / 最低價曾經到過，不代表收盤還在那裡。")
+    note = (f"這檔最近的年化波動是 {vol:.0%}，表格用的是波動 {group} 的股票過去的實際走勢，不是預測這家公司。")
     if table.get("gap_mean") is not None:
         note += (f"準度檢查：只用 {table['split'][:4]} 年以前估、拿之後驗證，機率平均差 {table['gap_mean'] * 100:.0f} 個百分點，"
                  f"最大差 {table['gap_max'] * 100:.0f} 個百分點。")
