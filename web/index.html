@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AlphaScope 量化研究室</title>
+<meta name="description" content="給股市新手看的台股市場總覽：國際行情、台指期、大盤狀態，附白話解釋。">
+<meta name="theme-color" content="#080c14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AlphaScope">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/favicon.ico">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <h1>AlphaScope</h1>
+  <button id="themeBtn" type="button" aria-label="切換亮色或暗色">◐</button>
+</header>
+<p id="updated" class="muted">載入中…</p>
+<main id="app"></main>
+<footer class="muted">
+  資料來源：FinMind、Yahoo Finance。每天盤前、盤後更新，不是即時報價。<br>
+  所有內容由歷史資料計算，僅供參考，不是買賣建議。
+</footer>
+<dialog id="sheet">
+  <h2 id="sheetName"></h2>
+  <p id="sheetShort"></p>
+  <p id="sheetAnalogy" class="explain"></p>
+  <p id="sheetPitfall" class="muted"></p>
+  <form method="dialog"><button type="submit">知道了</button></form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

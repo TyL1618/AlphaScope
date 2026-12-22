@@ -59,6 +59,22 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 可選 `on_show(**kwargs)`（導覽進入時；例如 `go("calc", symbol="2330")`）與 `on_symbols(symbols)`（股票清單載入後）。
 - 頁面要設 `setMinimumSize`，確保縮小時出捲軸而不是擠壓。
 
+### 2.3 手機版（PWA）
+唯讀檢視，部署在 GitHub Pages：<https://tyl1618.github.io/AlphaScope/>。
+
+| 檔案 | 用途 |
+|---|---|
+| `web/` | 靜態外殼（index.html / app.js / app.css / sw.js / manifest.json / icons） |
+| `tools/export_web.py` | 重用桌面版 data / analysis 模組產生 `web/data/market.json`（不需 Qt；`data/` 不進版控） |
+| `.github/workflows/pages.yml` | 平日 07:30 / 14:30 / 17:30（台北）產資料並部署；push 相關檔案也會跑 |
+| `requirements-web.txt` | Actions 只裝 numpy（版本須與 requirements.txt 一致） |
+
+- 抓到的行情少於一半就讓工作失敗，網站保留上一版。
+- GitHub 排程常延遲；**公開 repo 超過 60 天沒有任何活動，排程會被自動停用**（到 Actions 頁重新啟用）。
+- FinMind 匿名額度依 IP 計，Actions 主機共用 IP 可能被限流：到 repo Settings → Secrets 加 `FINMIND_TOKEN`。
+- 行情資料版權屬原資料源，僅供自己與朋友參考。
+- 本機預覽：`python tools/export_web.py` 後用任一靜態伺服器開 `web/`。
+
 ## 3. 環境與相依
 - 一律用專案自己的 `.venv`（`setup_env.bat` 用 `py -3.14` 建立）；**不依賴電腦全域 Python / 套件**。
 - `requirements.txt` 全部用 `==` 釘死：PyQt6 6.11.0、pyqtgraph 0.14.0、numpy 2.4.4、pyinstaller 6.20.0、pillow 12.2.0（只給 make_icon）、pytest 9.0.3。

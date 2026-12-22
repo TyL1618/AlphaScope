@@ -1,0 +1,2 @@
+# GitHub Actions 產生手機版資料只需要這些（版本要跟 requirements.txt 一致，tests/test_web.py 有守）
+numpy==2.4.4

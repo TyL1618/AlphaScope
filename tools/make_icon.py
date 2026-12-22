@@ -39,9 +39,10 @@ def background(size: int) -> Image.Image:
     return g.resize((size, size), Image.BICUBIC).convert("RGBA")
 
 
-def draw(detail: bool) -> Image.Image:
+def draw(detail: bool, framed: bool = True) -> Image.Image:
+    """framed=False：只畫內容（透明底、無外框），給手機滿版圖示疊在底色上用。"""
     s = SS
-    img = background(s)
+    img = background(s) if framed else Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     if detail:
         # 淡格線
@@ -80,6 +81,8 @@ def draw(detail: bool) -> Image.Image:
     d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(0, 229, 255, 34), outline=LENS, width=ring)
     hx, hy = cx + r * 0.72, cy + r * 0.72
     d.line([(hx, hy), (hx + s * 0.17, hy + s * 0.17)], fill=LENS, width=int(ring * 1.6))
+    if not framed:
+        return img
     # 外框 + 圓角遮罩
     d.rounded_rectangle((s * 0.012, s * 0.012, s * 0.988, s * 0.988), radius=int(s * 0.21),
                         outline=BORDER, width=int(s * (0.018 if detail else 0.04)))
@@ -88,6 +91,24 @@ def draw(detail: bool) -> Image.Image:
     out = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     out.paste(img, (0, 0), mask)
     return out
+
+
+def full_bleed(size: int, scale: float) -> Image.Image:
+    """滿版底色＋置中內容（不透明）：Android maskable 的安全區是中央 80%，iOS 會自己切圓角。"""
+    inner = int(SS * scale)
+    img = background(SS)
+    img.alpha_composite(draw(True, framed=False).resize((inner, inner), Image.LANCZOS), ((SS - inner) // 2,) * 2)
+    return img.resize((size, size), Image.LANCZOS).convert("RGB")
+
+
+def build_web_icons(out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    big = draw(True)
+    for n in (192, 512):
+        big.resize((n, n), Image.LANCZOS).save(out / f"icon-{n}.png")
+    full_bleed(512, 0.84).save(out / "icon-maskable-512.png")
+    full_bleed(180, 0.94).save(out / "apple-touch-icon.png")
+    big.resize((48, 48), Image.LANCZOS).save(out / "favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)])
 
 
 def build_sizes() -> dict[int, Image.Image]:
@@ -101,5 +122,6 @@ if __name__ == "__main__":
     first = imgs[256]
     first.save(ROOT / "icon.ico", sizes=[(n, n) for n in SIZES],
                append_images=[imgs[n] for n in SIZES if n != 256])
-    print(f"icon.ico（{len(SIZES)} 種尺寸）/ icon.png 已產生")
+    build_web_icons(ROOT / "web" / "icons")
+    print(f"web/icons（PWA）＋ icon.ico（{len(SIZES)} 種尺寸）/ icon.png 已產生")
     sys.exit(0)

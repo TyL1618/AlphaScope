@@ -1,0 +1,46 @@
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "alphascope/**", "tools/export_web.py", "requirements-web.txt", "version.py", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+  schedule:
+    # UTC. Taipei = UTC+8. GitHub may delay scheduled runs by several minutes or more.
+    - cron: "30 23 * * 0-4"   # 07:30 Mon-Fri, pre-market (night session finished)
+    - cron: "30 6 * * 1-5"    # 14:30 Mon-Fri, after close
+    - cron: "30 9 * * 1-5"    # 17:30 Mon-Fri, institutional data published
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      TZ: Asia/Taipei
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: pip install -r requirements-web.txt
+      - name: Export data
+        run: python tools/export_web.py web/data
+        env:
+          FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deploy
+        uses: actions/deploy-pages@v4

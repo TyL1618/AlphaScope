@@ -1,0 +1,45 @@
+:root {
+  --base: #080c14; --card: #0d1420; --border: #1b3050; --text: #ddeeff; --sub: #9db8d4;
+  --muted: #6b8299; --accent: #00d4ff; --up: #ff4060; --down: #1fd67f; --flat: #9db8d4;
+}
+:root[data-theme="light"] {
+  --base: #eef2f7; --card: #ffffff; --border: #c9d6e5; --text: #15212f; --sub: #3d5266;
+  --muted: #6c7f93; --accent: #0079a8; --up: #d0203f; --down: #0b8a4f; --flat: #3d5266;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; max-width: 720px; background: var(--base); color: var(--text);
+  font: 16px/1.55 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right))
+           calc(24px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+}
+header { display: flex; align-items: center; justify-content: space-between; }
+h1 {
+  font-size: 1.6rem; margin: 14px 0 0;
+  background: linear-gradient(90deg, #4d9fff, #a855f7, #ff5fa2);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+h2 { font-size: 1rem; color: var(--accent); margin: 0 0 8px; }
+button {
+  font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border);
+  border-radius: 999px; padding: 6px 14px; min-height: 40px;
+}
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin: 12px 0; }
+.big { font-size: 1.35rem; font-weight: 700; }
+.muted { color: var(--muted); font-size: .85rem; }
+.explain { border-left: 3px solid var(--accent); padding-left: 10px; color: var(--sub); }
+.up { color: var(--up); } .down { color: var(--down); } .neutral { color: var(--flat); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.grid .card { margin: 0; padding: 10px 12px; }
+.num { font-variant-numeric: tabular-nums; }
+.help {
+  min-height: 0; width: 24px; height: 24px; padding: 0; margin-left: 6px; line-height: 1;
+  color: var(--accent); border-color: var(--accent); vertical-align: middle;
+}
+svg.spark { width: 100%; height: 34px; display: block; margin-top: 4px; }
+.row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.list > div { padding: 8px 0; border-top: 1px solid var(--border); }
+.list > div:first-child { border-top: 0; }
+dialog { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 16px; width: min(92vw, 460px); }
+dialog::backdrop { background: rgba(0, 0, 0, .55); }
+footer { margin-top: 24px; }
