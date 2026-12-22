@@ -1,0 +1,146 @@
+# AlphaScope 量化研究室 開發文件（DEVDOC）
+
+> 給自己 / 接手者看：架構、模組、資料結構、踩過的坑、開發排程。由 ProjectScaffold 於 2026-12-22 產生（類型：`pyqt-gui`）。
+> 加了功能就更新對應章節；章節編號別重排（CLAUDE.md 會引用）。
+
+## 1. 專案概觀
+個人與朋友自用的台股量化研究平台，目標使用者是**股市新手**：所有數字旁邊都有白話說明與名詞解釋，
+用歷史資料回答「這支股票最近怎麼了」「定期定額存下去大概會怎樣」「這個買賣規則是真的有效還是運氣」。
+
+主要頁面（左側導覽）：
+
+| 頁面 | 做什麼 |
+|---|---|
+| 市場總覽 | 盤前氣氛（費半 / ADR / 美股 / 夜盤加權）、台指期日夜盤、外資台指期淨部位、大盤多空（200 日線）、國際行情磚、加權指數圖；盤中每 15 分鐘自動更新 |
+| 個股分析 | 輸入代號或名稱（模糊搜尋 3200 檔）→ K 線 + 均線 + 成交量、關鍵數字、白話體檢卡、相似歷史情境、估值 / 月營收 / 三大法人 / 融資券、配息與股數事件 |
+| 績效試算 | 一次投入 / 定期定額（含每年加碼、股利再投入）→ 過去實績（XIRR、最慘帳面）、未來 P10–P90 區間（區塊自助法蒙地卡羅）、歷史壓力測試（任一天開始持有 N 年） |
+| 策略實驗室 | 9 種策略模板，參數欄位自動產生 → 權益曲線對照買進持有、防呆警報（樣本數 / 隨機對照 / 樣本外 / 參數敏感度 / 前視偏差 / 倖存者偏差）、參數熱圖、買賣點與逐筆明細、逐年報酬 |
+| 名詞百科 | 約 75 個名詞，每個五層解釋（一句話 / 比喻 / 詳細 / 怎麼看 / 常見誤會），任何頁面的「?」與底線名詞都會跳到這裡 |
+| 設定 | 主題、介面大小 100/125/150%、小白模式、手續費折扣 / 最低手續費 / 滑價、FinMind token、資料夾 |
+
+## 2. 檔案結構
+| 檔案 | 用途 |
+|---|---|
+| `main.py` | 進入點：AppUserModelID → 介面倍率（`QT_SCALE_FACTOR`）→ QApplication → 主題 → 主視窗；全域 excepthook 寫 `error.log` |
+| `version.py` | `APP_NAME` / `APP_TITLE` / `APP_ID` / `APP_VERSION` 單一來源 |
+| `app_paths.py` | `resource_path()`、`user_data_dir()`（exe：`%AppData%\AlphaScope\`）、`data_dir()`（資料庫；`ALPHASCOPE_DATA` 環境變數可覆寫，測試用） |
+| `settings.py` | `config.json` 讀寫（`DEFAULTS` 補缺欄位、先寫 .tmp 再換名）、介面倍率、舊版設定搬家 |
+| `alphascope/theme.py` | 暗 / 亮色盤（`Colors` 就地改寫）、全域 QSS、`register_themed` / `register_theme_callback`（weakref） |
+| `alphascope/winstyle.py` | DWM 標題列 / 外框染色、16:9 拖曳校正 `fix_aspect_rect`、`fit_16_9` |
+| `alphascope/glossary.py` | 名詞百科資料（`TERMS`、`CATS`）與 HTML 輸出 |
+| `alphascope/data/net.py` | urllib 下載（gzip、各主機最小間隔、重試退避）、`NetError` |
+| `alphascope/data/sources.py` | Yahoo chart API、FinMind API 的請求與解析 |
+| `alphascope/data/store.py` | SQLite（WAL、每執行緒一條連線）：symbols / prices / dividends / splits / meta / cache；`PriceData` |
+| `alphascope/data/adjust.py` | 官方原始價 → 除權息 / 分割 / 減資調整（純函式） |
+| `alphascope/data/service.py` | `DataService`：台股以 FinMind 為主、Yahoo 備援；增量更新、盤中即時 K 棒、快取、期貨、基本面 |
+| `alphascope/analysis/` | `indicators`（MA/EMA/RSI/MACD/KD/布林/ATR/波動/回撤）、`insights`（白話體檢）、`analog`（相似情境）、`market`（行情判讀）、`fundamentals`（估值 / 營收 / 法人 / 融資券整理） |
+| `alphascope/backtest/` | `costs`（台股手續費 / 證交稅 / 滑價）、`engine`（回測）、`metrics`（CAGR / MDD / Sharpe / XIRR）、`strategies`（模板）、`invest`（定期定額 / 蒙地卡羅 / 壓力測試）、`guards`（防呆） |
+| `alphascope/ui/app.py` | `MainWindow`：側邊欄、頁面堆疊（每頁包在 QScrollArea）、16:9、DWM 重染、`Ctx`（頁面共用環境） |
+| `alphascope/ui/charts.py` | pyqtgraph 圖表：`PriceChart`、`LineChart`、`HistChart`、`HeatmapChart`、`Sparkline`、各種座標軸 |
+| `alphascope/ui/widgets.py` | 小白模式、名詞彈窗 / 連結、`Card`、`StatTile`、`InsightCard`、`PageHeader`、`SymbolSearch` |
+| `alphascope/ui/worker.py` | `run_async`：QThreadPool 背景執行，generation 機制丟棄過期結果 |
+| `alphascope/ui/pages/*.py` | 六個頁面 |
+| `tools/make_icon.py` | 產生 `icon.ico`（16–256 七種尺寸，小尺寸自動簡化）與 `icon.png` |
+| `tools/make_splash.py` | 產生 `splash.png`（打包時的啟動畫面，build_exe.bat 每次自動跑） |
+| `tests/` | 見第 7 章 |
+
+### 2.1 資料流
+```
+FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.py (SQLite)
+                                              │  adjust.apply_events（讀取時才調整，資料庫存原始價）
+                                              ▼
+                                         PriceData ──> analysis/*、backtest/* ──> ui/pages/*（背景執行緒算，主執行緒畫）
+```
+- 資料庫存**官方原始價**與事件；調整在 `load_prices()` 時即時計算，事件資料更新後不用重抓價格。
+- 頁面一律用 `run_async()` 在背景抓資料與計算，完成後回主執行緒更新畫面；同一個 key 的舊請求結果會被丟棄。
+
+### 2.2 頁面約定
+- 建構子收 `Ctx`（`service`、`cfg`、`costs()`、`status()`、`go()`）。
+- 可選 `on_show(**kwargs)`（導覽進入時；例如 `go("calc", symbol="2330")`）與 `on_symbols(symbols)`（股票清單載入後）。
+- 頁面要設 `setMinimumSize`，確保縮小時出捲軸而不是擠壓。
+
+## 3. 環境與相依
+- 一律用專案自己的 `.venv`（`setup_env.bat` 用 `py -3.14` 建立）；**不依賴電腦全域 Python / 套件**。
+- `requirements.txt` 全部用 `==` 釘死：PyQt6 6.11.0、pyqtgraph 0.14.0、numpy 2.4.4、pyinstaller 6.20.0、pillow 12.2.0（只給 make_icon）、pytest 9.0.3。
+- 刻意不用 pandas / requests：numpy + 標準庫 urllib / sqlite3 足夠，exe 較小、啟動較快。
+- 新 `import` 了第三方套件就要同步補進 `requirements.txt`。換 Python 版本：改 `setup_env.bat` 的 `PYVER`、刪 `.venv` 後重跑。
+
+### 3.1 資料來源（2026-12 實測可連）
+| 來源 | 用途 | 備註 |
+|---|---|---|
+| FinMind `TaiwanStockPrice` | 台股 / ETF 日 K（官方原始價，完整歷史） | 主來源 |
+| FinMind `TaiwanStockDividendResult`、`TaiwanStockSplitPrice` | 除權息、分割前後參考價 | 12 小時快取 |
+| FinMind `TaiwanStockInfo` | 股票清單（上市 / 上櫃 / 興櫃 / ETF） | 7 天更新一次 |
+| FinMind `TaiwanStockPER`、`MonthRevenue`、`MarginPurchaseShortSale`、`InstitutionalInvestorsBuySell` | 估值、月營收、融資券、三大法人 | 起始日對齊月初，讓快取鍵一個月內固定 |
+| FinMind `TaiwanFuturesDaily`、`TaiwanFuturesInstitutionalInvestors` | 台指期日夜盤、外資未平倉 | |
+| Yahoo chart API | 國際指數、ADR、匯率、台股盤中即時 K 棒、台股備援 | |
+
+- FinMind 免費版不帶 token 也能用；額度用完回 HTTP 402，設定頁可貼 token。`TaiwanStockPriceAdj`、`CapitalReductionReferencePrice` 是付費資料集，未使用。
+- 證交所 / 櫃買 OpenAPI（MI_INDEX、T86）可連但目前未使用，預留給第 2 階段全市場掃描。
+- 對外請求只帶股票代號與日期，不帶任何個人資料。
+
+### 3.2 時間規則（台北時間）
+- 盤中 = 平日 09:00–13:35，價格 15 分鐘過期；盤後只要在最近一次 14:30 之後抓過就不重抓。
+- 盤中 FinMind 還沒有當天資料，用 Yahoo 最近一根 K 棒暫時接在最後（只放快取，不進資料庫），畫面標示「盤中即時，尚未收盤」。
+- 台指期夜盤：FinMind `trading_session="after_market"` 且 `date=D` 的那筆，是前一交易日 15:00 到 D 日 05:00 的夜盤，漲跌是對前一日結算價。
+
+## 4. 打包
+- `build_exe.bat` 流程：`setup_env` → 顯示版號問 Y/N（設 `BUILD_YES=1` 可跳過，給自動化用）→ 刪舊 exe → 確認 icon → `pyinstaller AlphaScope.spec --noconfirm --clean`（低優先權）→ **先檢查 errorlevel 再檢查 exe 存在**。
+- 輸出固定 `dist\AlphaScope.exe`；onefile、`console=False`、`upx=False`。
+- spec 的 `hiddenimports` 列了 pyqtgraph 的 lazy import 模組；`excludes` 排除 PIL、PyQt5/PySide、scipy、pandas、pyqtgraph.opengl 等執行期用不到的套件。
+- onefile 啟動要先解壓縮：spec 用 `Splash('splash.png')` 先顯示啟動畫面（約 2 秒出現），主視窗約 5 秒出現後 `main.py` 呼叫 `pyi_splash.close()`。`splash.png` 由 `tools/make_splash.py` 每次打包前重新產生。不要改回 onedir。
+- 不自動開 dist 資料夾（Explorer 會搶焦點）。
+
+## 5. Icon（三處都要生效）
+1. exe 檔案：spec 的 `EXE(icon='icon.ico')`
+2. 視窗左上角 / Alt-Tab：`MainWindow` 讀 `resource_path('icon.ico')`；spec 的 `datas` 把 icon 附進包裡
+3. 工作列：`main()` 在建立任何視窗前呼叫 `SetCurrentProcessExplicitAppUserModelID(APP_ID)`
+- 圖案：深色圓角方塊 + K 棒（台股紅漲綠跌）+ 藍紫粉全息走勢線 + 放大鏡。改 `tools/make_icon.py` 後執行一次並提交 `icon.ico` / `icon.png`。
+
+## 6. 使用者資料
+- exe 模式：`%AppData%\AlphaScope\config.json`、`error.log`；資料庫 `%AppData%\AlphaScope\data\alphascope.db`。
+- 開發模式：專案資料夾的 `config.json`、`data\alphascope.db`（皆不進版控）。
+- 資料庫可隨時刪除（關閉程式後），下次重新下載；設定頁「清除快取」只清暫存表，不刪股價。
+- 舊版 exe 旁若有 `config.json`，第一次啟動會搬過去（`settings.migrate_legacy_config()`）。
+
+### 6.1 config.json 欄位
+`theme`（dark/light）、`ui_scale`（1.0/1.25/1.5）、`novice`、`fee_discount`（0.28 = 2.8 折）、`min_fee`、`odd_min_fee`、`slippage`、`finmind_token`、`last_symbol`、`window`（[x,y,w,h]）、`launch_count`。缺的欄位由 `settings.DEFAULTS` 補。
+
+## 7. 測試
+- `run_tests.bat`（或 `.venv\Scripts\python.exe -m pytest`）。`NO_PAUSE=1` 可跳過結尾 pause。測試不連網。
+- `test_packaging.py`：**規範守門員**（onefile / 無 COLLECT / `console=False` / `upx=False`、bat 用 spec 打包且先查 errorlevel、REM 行純 ASCII、requirements 全 `==`、ico 內含全部尺寸、`.gitignore` 沒忽略 `*.spec`）。
+- `test_adjust.py`：分割 / 跳空偵測 / 股利換算 / 漲跌幅限制日期。
+- `test_indicators.py`：指標正確性，且**改動未來價格不影響過去指標值**（防前視偏差）。
+- `test_backtest.py`：第 t 天訊號在第 t+1 天開盤成交、手續費下限與證交稅、股利入帳、XIRR、定期定額扣款次數、蒙地卡羅固定 seed、所有策略可跑。
+- `test_winstyle.py`：8 個拖曳方向都維持 16:9、最小寬度、`fit_16_9`。
+- `test_glossary.py`：程式碼裡引用的每個名詞 id 都存在、相關連結有效、每個名詞都有解釋。
+- `test_fundamentals.py`：營收年增 / 月增、法人連買連賣、介面倍率夾值、台指期近月與夜盤判斷。
+- `test_window.py`：offscreen 建主視窗（不 show 就不連網）、16:9 與最小尺寸、主題切換、名詞跳轉。
+
+## 8. 踩雷與刻意不做的事
+- bat 陷阱：①`REM` 註解行只寫 ASCII，中文只能放 `echo` 行；②巢狀 `if/else` 裡不要放中文 `echo`，改用 `goto :label`；③開頭 `chcp 65001 >nul`。在這個環境執行 bat 要寫 `.\xxx.bat`。
+- **Yahoo 台股資料不可信**：0050 在 2014 年以前沒做分割調整（出現假的 -75%）、分割停牌期間有成交量 0 的假 K 棒、舊股利缺漏；修正前買進持有 CAGR 6.3% / MDD -75.7%，改用 FinMind 官方原始價 + `adjust.py` 後為 11.0% / -49.6%。台股一律以 FinMind 為主，Yahoo 只當備援與盤中即時。
+- **Yahoo `range=max` 會把日 K 降成月 K**：整段重抓一律用 `period1`（從 1995 年起）。
+- **PyQt6 6.11：Python 覆寫 `nativeEvent` 時呼叫 `super().nativeEvent()` 會 access violation 閃退**。`MainWindow.nativeEvent` 直接回傳 `(False, 0)`（等同預設實作）。
+- **pyqtgraph 0.14：`setClipToView(True)` 的曲線被 `removeItem` 時會丟 `AttributeError: autoRangeEnabled`**。不使用 clipToView，只用 peak 下採樣（8000 根 K 棒仍流暢）。
+- **QSS 不支援 CSS 的「透明邊框畫三角形」**（會畫成實心方塊）：下拉 / 微調箭頭改成執行時畫 PNG（`theme._arrow_files`，放系統暫存資料夾）。
+- **pyqtgraph 裡 QGraphicsRectItem 的 pen 寬度是資料單位**：寬度 1 = 一整格，會蓋掉熱圖格子；格線一律 `setCosmetic(True)`。
+- **還沒放進版面（沒有 parent）的 widget 不可 `setVisible(True)`**：會變成獨立的小視窗，exe 啟動時在螢幕上閃一下。`ExplainLabel._set_shown()` 沒 parent 時只做隱藏。
+- 自訂座標軸（`PctAxis`、`MoneyAxis`）要 `enableAutoSIPrefix(False)`，否則 pyqtgraph 會在軸標題自動加「(x0.001)」。
+- 盤中成交量是累計到目前為止，不能拿來跟整天均量比；體檢卡在盤中改標「盤中累計量」。
+- `register_theme_callback` 遇到 Qt 內建方法（如 `widget.update`）不能用 `WeakMethod`，改用 weakref 包裝。
+- 程式結束時 `novice` 單例可能比 widget 先被銷毀，斷開訊號時要吞 `RuntimeError`。
+- 刻意不做：放空、槓桿、當沖回測（目標使用者是新手長期投資）；不使用 FinMind 付費資料集；不在畫面上給「買 / 賣」指令式建議，只描述歷史統計。
+
+## 9. 變更紀錄
+- 2026-12-22：由 ProjectScaffold 產生初版骨架。
+- 2026-12-22：v0.1.0 第 1 階段完成——資料層（FinMind + Yahoo、除權息自算調整）、分析 / 回測 / 試算 / 防呆、名詞百科、六個頁面、暗 / 亮主題、16:9、介面倍率、icon、測試、onefile 打包。
+
+## 10. 開發排程
+| 階段 | 內容 | 狀態 |
+|---|---|---|
+| 1 | 資料層、個股分析、績效試算（DCA / 蒙地卡羅 / 壓力測試）、策略實驗室（9 模板 + 防呆 + 熱圖）、市場總覽、名詞百科、設定、exe 打包 | 完成（v0.1.0） |
+| 2 | 每日推薦（盤前 / 盤中 / 盤後掃描，證交所 + 櫃買全市場盤後資料）與**推薦績效追蹤**（推薦後 5 / 20 / 60 日實際表現，避免自我感覺良好）；事件日曆（除權息、法說會、財報、FOMC / CPI）；持股風險體檢（集中度、相關性、最大可能虧損） | 待做 |
+| 3 | 紙上交易 + 交易日記（每筆記錄理由與情緒，事後檢討）；積木式策略編輯器（條件積木組合，取代固定模板）；Telegram 推播（盤前摘要、持股異常、推薦清單） | 待做 |
+| 4 | PWA（Android / iOS 朋友用手機看）：靜態網頁 + GitHub Actions 每日產生 JSON 資料，部署 GitHub Pages；只讀檢視（市場總覽、個股、試算），重運算留在 exe | 待做 |
+| 5 | 機器學習（LightGBM，嚴格 walk-forward 驗證、特徵重要度白話化）；美股支援 | 待做 |

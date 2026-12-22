@@ -1,0 +1,15 @@
+# 版本全部用 == 釘死：bat（build_exe.bat -> setup_env.bat）會建 .venv 並照這份安裝，
+# 讓任何電腦打出來的 exe 用的是同一組套件。版本取自 2026-12 在 Python 3.14 實際打包驗證過的組合；
+# 要升級：改版本號 -> 跑測試 -> 重新打包 -> 實際開起來確認 -> 才提交。
+# 寫程式時新 import 了第三方套件，必須同步補進這裡（連開發期腳本用的 Pillow 也要列）。
+# 網路請求刻意用標準庫 urllib（Windows 的 ssl 直接吃系統憑證庫），不裝 requests 少 5 個相依。
+# 資料庫用標準庫 sqlite3，不裝 pandas / duckdb：onefile 體積與啟動速度差很多，計算全用 numpy。
+
+PyQt6==6.11.0
+PyQt6-Qt6==6.11.0  # PyQt6 的底層套件：不釘的話 pip 會自動抓最新版，各電腦就不一致
+PyQt6-sip==13.11.1
+pyqtgraph==0.14.0  # K 線、走勢、扇形圖
+numpy==2.4.4  # 指標、回測、蒙地卡羅
+pyinstaller==6.20.0  # 打包
+pillow==12.2.0  # tools/make_icon.py 產生 icon（開發期）
+pytest==9.0.3  # 測試（開發期）

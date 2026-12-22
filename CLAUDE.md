@@ -1,0 +1,35 @@
+# AlphaScope
+
+> 給股市新手的台股量化研究平台（PyQt6 + pyqtgraph + numpy，onefile exe）：市場總覽、個股白話分析、定期定額試算、策略回測與防呆警報、名詞百科。私人自用（PyQt6，不需 PySide6）。
+
+## 怎麼跑
+- 一律用專案自己的 `.venv`：`setup_env.bat` 會用 `py -3.14` 建立並照 `requirements.txt` 安裝。
+- 開發執行：`.venv\Scripts\python.exe main.py`
+- 在這個環境執行 bat 要寫 `.\xxx.bat`。
+
+## 怎麼測 / 打包
+- 測試：`$env:NO_PAUSE=1; .\run_tests.bat`（或 `.venv\Scripts\python.exe -m pytest`）。
+- 打包：`$env:BUILD_YES=1; .\build_exe.bat` → `dist\AlphaScope.exe`（onefile）。bat 結尾有 `pause`，自動化請加 `< NUL`。
+- `tests/test_packaging.py` 守打包規範（onefile、icon 三處、requirements 全 `==`），改壞會紅燈。
+
+## 規範（來自全域 CLAUDE.md，別破壞）
+- 只用 `==` 釘死版本；新 `import` 第三方套件要同步補進 `requirements.txt`。
+- 打包一律 `pyinstaller AlphaScope.spec ...`，不要把 `--onefile --add-data` 寫進 bat。
+- 使用者設定 / log / DB 不放 exe 旁：exe 模式 `%AppData%\AlphaScope\`、開發模式專案資料夾（見 `app_paths.py`）。
+- `main()` 必須在建立視窗前呼叫 `SetCurrentProcessExplicitAppUserModelID`；icon 走 `resource_path()`。
+- bat 的 `REM` 行只寫 ASCII；巢狀 `if/else` 內不放中文 `echo`（用 `goto`）。
+- 技術文件命名為 `DEVDOC.md`，不要另開 TECHNICAL.md 等。
+
+## 地雷 / 刻意不做
+- 台股價格一律以 FinMind 官方原始價 + `alphascope/data/adjust.py` 自算調整；Yahoo 只當備援與盤中即時（Yahoo 的 0050 舊資料沒做分割調整）。Yahoo 不要用 `range=max`（會降成月 K）。
+- 回測時序：第 t 天收盤決定、第 t+1 天開盤成交；新指標 / 新策略不能用到未來資料（`tests/test_indicators.py` 有守）。
+- 台股配色紅漲綠跌：一律用 `theme.change_color()`，不要自己寫顏色。
+- `MainWindow.nativeEvent` 不可呼叫 `super().nativeEvent()`（PyQt6 6.11 會閃退）。
+- pyqtgraph 曲線不要 `setClipToView(True)`；圖上的矩形 pen 要 `setCosmetic(True)`。
+- QSS 不能用透明邊框畫三角形；箭頭用 `theme._arrow_files()` 產生的 PNG。
+- 新增名詞引用（`term_link` / `HelpButton` / `term=`）前先在 `glossary.py` 補名詞，否則 `test_glossary.py` 會紅燈。
+- 頁面耗時工作一律走 `ui/worker.run_async()`，不要在主執行緒連網。
+- 不做放空 / 槓桿 / 當沖；畫面只描述歷史統計，不下「買 / 賣」指令。
+
+## DEVDOC 索引
+- 1 概觀｜2 檔案結構（2.1 資料流、2.2 頁面約定）｜3 環境與相依（3.1 資料來源、3.2 時間規則）｜4 打包｜5 Icon｜6 使用者資料｜7 測試｜8 踩雷｜9 變更紀錄｜10 開發排程
