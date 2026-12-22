@@ -56,14 +56,12 @@ def main() -> int:
 def install_excepthook():
     """PyQt6 遇到 slot 內未處理的例外會直接結束程式；改成寫進 error.log 並在狀態列提示，程式繼續跑。"""
     import traceback
-    import datetime as dt
 
     def hook(etype, value, tb):
         text = "".join(traceback.format_exception(etype, value, tb))
         try:
-            from app_paths import user_data_dir
-            with open(user_data_dir() / "error.log", "a", encoding="utf-8") as f:
-                f.write(f"\n===== {dt.datetime.now():%Y-%m-%d %H:%M:%S} =====\n{text}")
+            from app_paths import log_error
+            log_error(text)
         except Exception:
             pass
         sys.stderr.write(text) if sys.stderr else None

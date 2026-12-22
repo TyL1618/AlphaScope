@@ -7,6 +7,7 @@ r"""路徑工具：打包後內嵌資源在哪、使用者可變的資料放哪�
 """
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from version import APP_NAME
@@ -32,6 +33,15 @@ def user_data_dir() -> Path:
         d.mkdir(parents=True, exist_ok=True)
         return d
     return _ROOT
+
+
+def log_error(text: str) -> None:
+    """附加寫進使用者資料夾的 error.log；寫不進去就算了。"""
+    try:
+        with open(user_data_dir() / "error.log", "a", encoding="utf-8") as f:
+            f.write(f"\n===== {datetime.now():%Y-%m-%d %H:%M:%S} =====\n{text}\n")
+    except OSError:
+        pass
 
 
 def data_dir() -> Path:

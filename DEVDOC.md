@@ -162,6 +162,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 名單只依股價、成交量、法人買賣超（不含新聞 / 語言模型）。改篩選條件時，`screener.reasons()`、`rank_note()`、`method_steps()` 與 `LISTS` 的規則文字要一起改，畫面上的說明才不會跟實際行為不一致。
 - 績效追蹤的原則：只記收盤定案的名單、同一資料日只記第一次、進場價用隔天開盤。改規則時不要破壞這三點。
 - 側邊欄項目多，150% 縮放下視窗高度僅約 470：`MainWindow.resizeEvent` 切換緊湊間距，導覽列另包 QScrollArea。
+- **`.bat` 一定要 CRLF**：LF 換行加上中文，cmd.exe 會把行切碎當指令執行。用腳本改寫 bat 時要保留換行；`.gitattributes` 與 `test_packaging.py` 有守。
 - 盤中成交量是累計到目前為止，不能拿來跟整天均量比；體檢卡在盤中改標「盤中累計量」。
 - `register_theme_callback` 遇到 Qt 內建方法（如 `widget.update`）不能用 `WeakMethod`，改用 weakref 包裝。
 - 程式結束時 `novice` 單例可能比 widget 先被銷毀，斷開訊號時要吞 `RuntimeError`。

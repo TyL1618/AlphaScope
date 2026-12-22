@@ -15,6 +15,7 @@ from alphascope.theme import Colors, change_color, register_themed
 from alphascope.ui import widgets as W
 from alphascope.ui.pages.stock_page import cell, table
 from alphascope.ui.worker import run_async
+from app_paths import log_error
 
 CACHE_KEY = "daily:scan"
 TERMS = {"trend": "trend", "pullback": "mean_reversion", "breakout": "breakout"}
@@ -193,6 +194,7 @@ class PicksPage(QWidget):
         self._busy = False
         self.btn.setEnabled(True)
         self.info.setText("掃描失敗：" + msg.splitlines()[0])
+        log_error("每日掃描失敗\n" + msg)
 
     def render(self, scan: dict):
         self.scan = scan

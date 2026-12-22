@@ -102,3 +102,13 @@ def test_main_sets_all_three_icon_places():
 def test_user_data_not_next_to_exe():
     paths = read("app_paths.py")
     assert "APPDATA" in paths
+
+
+def test_batch_files_use_crlf():
+    """LF 換行 + 中文內容會讓 cmd.exe 把行切碎當指令執行，雙擊打包就失敗。
+
+    .gitattributes 只管 checkout；用腳本改寫 bat 時工作目錄仍可能變成 LF。
+    """
+    for bat in ROOT.glob("*.bat"):
+        data = bat.read_bytes()
+        assert data.count(b"\r\n") == data.count(b"\n"), bat.name
