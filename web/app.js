@@ -1,5 +1,6 @@
 "use strict";
-// 手機版是「唯讀檢視」：資料由 GitHub Actions 每天算好放在 data/market.json，這裡只負責顯示。
+// 網頁版。市場 / 名單 / 日曆：GitHub Actions 每天算好放在 data/*.json，這裡只負責顯示；
+// 個股 / 試算：見 analysis.js。
 // 一律用 textContent 塞資料（不用 innerHTML），資料內容不會被當成 HTML 執行。
 
 const $ = (id) => document.getElementById(id);
@@ -9,7 +10,8 @@ function el(tag, props = {}, ...kids) {
   for (const [k, v] of Object.entries(props)) {
     if (k === "class") node.className = v;
     else if (k === "text") node.textContent = v;
-    else node.addEventListener(k, v);
+    else if (typeof v === "function") node.addEventListener(k, v);
+    else node.setAttribute(k, v);
   }
   node.append(...kids.filter(Boolean));
   return node;
@@ -22,7 +24,7 @@ const pct = (x) => (isNum(x) ? signed(x * 100, 2) + "%" : "—");
 // 台股慣例：紅漲綠跌。VIX 與美元兌台幣上漲是壞消息，反過來上色。
 const tone = (x, invert = false) => (!isNum(x) || x === 0 ? "neutral" : (x > 0) !== invert ? "up" : "down");
 
-let terms = {};
+const terms = {};
 
 function help(id) {
   const t = terms[id];
@@ -63,7 +65,7 @@ function spark(values, cls) {
 }
 
 function render(d) {
-  terms = d.terms || {};
+  Object.assign(terms, d.terms);
   const app = $("app");
   app.replaceChildren();
   const when = new Date(d.generated_at);
@@ -120,11 +122,24 @@ function render(d) {
   app.append(el("h2", { text: "國際行情" }), el("div", { class: "grid" }, ...tiles));
 }
 
+function pastBlock(h) {
+  return el("details", { class: "past" },
+    el("summary", { text: "要抱多久？" + h.verdict }),
+    el("p", { class: "muted", text: h.title }),
+    el("div", { class: "scroll" }, el("table", { class: "num" },
+      el("thead", {}, el("tr", {}, ...h.columns.map((c) => el("th", { text: c })))),
+      el("tbody", {}, ...h.rows.map((r) => el("tr", {}, ...r.map((c) => el("td", { text: c }))))))),
+    el("p", { class: "muted", text: "如果改成「收盤跌破失效價就隔天賣掉」：" }),
+    ...h.stops.map((t) => el("div", { class: "muted", text: "・" + t })),
+    el("p", { class: "muted", text: h.note }));
+}
+
 function renderPicks(d) {
   const box = $("picks");
   box.replaceChildren(
     el("p", { class: "muted", text: `${d.session}掃描｜資料日 ${d.data_date}｜分析成交最熱的 ${d.analysed} 檔` }),
     el("p", { class: "explain", text: "這是照固定規則篩出的觀察名單，不是買賣建議。只看股價、成交量、法人，不看新聞、沒用 AI。" }),
+    d.headline ? el("p", { class: "warn", text: d.headline }) : null,
     el("details", { class: "card" },
       el("summary", { text: "這份名單怎麼挑的？" }),
       ...(d.method || []).map((t) => el("p", { class: "muted", text: t }))));
@@ -135,9 +150,13 @@ function renderPicks(d) {
         el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　${pct(p.chg_pct)}` })),
       ...p.reasons.map((t) => el("div", { class: "muted", text: "✔ " + t })),
       ...p.risks.map((t) => el("div", { class: "warn", text: "⚠ " + t })),
-      p.rank_note ? el("div", { class: "muted rank", text: p.rank_note }) : null));
+      p.rank_note ? el("div", { class: "muted rank", text: p.rank_note }) : null,
+      p.plan ? el("div", { class: "rank", text: "理由失效：" + p.plan.exit }) : null,
+      el("button", { type: "button", text: "看分析 →", click: () => openStock(p.id) })));
     box.append(el("section", { class: "card" },
       el("h2", { text: list.title }), el("p", { class: "muted", text: list.rule }),
+      list.watch ? el("p", { text: "觀察期：" + list.watch }) : null,
+      list.history ? pastBlock(list.history) : null,
       rows.length ? el("div", { class: "list" }, ...rows) : el("p", { class: "muted", text: "目前沒有符合條件的股票。" })));
   }
 }
@@ -161,14 +180,16 @@ async function loadExtra(id, file, draw) {
   }
 }
 
-for (const btn of document.querySelectorAll("nav button")) {
-  btn.addEventListener("click", () => {
-    for (const other of document.querySelectorAll("nav button")) {
-      other.setAttribute("aria-pressed", String(other === btn));
-      $(other.dataset.tab).hidden = other !== btn;
-    }
-  });
+function showTab(name) {
+  for (const btn of document.querySelectorAll("nav button")) {
+    const on = btn.dataset.tab === name;
+    btn.setAttribute("aria-pressed", String(on));
+    $(btn.dataset.tab).hidden = !on;
+  }
+  $("updated").hidden = name === "stock" || name === "calc";      // 那是每日資料檔的時間，跟個股 / 試算無關
+  if (window.onTab) window.onTab(name);
 }
+for (const btn of document.querySelectorAll("nav button")) btn.addEventListener("click", () => showTab(btn.dataset.tab));
 
 async function load() {
   loadExtra("picks", "picks.json", renderPicks);
@@ -185,6 +206,7 @@ async function load() {
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   document.querySelector('meta[name="theme-color"]').content = theme === "light" ? "#eef2f7" : "#080c14";
+  document.dispatchEvent(new Event("themechange"));
 }
 
 applyTheme(localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"));

@@ -14,6 +14,12 @@ LISTS = {
     "pullback": ("多頭中回檔", "長期趨勢向上（在半年線上、季線往上），短線拉回：RSI 45 以下且靠近季線。"),
     "breakout": ("放量創新高", "收盤創 60 日新高，成交量超過前 20 日均量 1.5 倍，RSI 85 以下。"),
 }
+# 名單出現之後怎麼看：觀察單位（型態性質的一般抓法，不是算出來的最佳天數）與失效價
+PLANS = {
+    "trend": ("中期型，以 1～3 個月為觀察單位，每週看一次", "季線"),
+    "pullback": ("反彈型，約 1 個月內沒有轉強就重新評估", "半年線"),
+    "breakout": ("短期型，突破後 1～4 週最關鍵", "突破價（前 60 日最高收盤）"),
+}
 MIN_BARS = 130
 PICKS_PER_LIST = 8
 
@@ -37,6 +43,7 @@ def features(close, volume) -> dict | None:
         "r3m": float(c[-1] / c[-64] - 1),
         "from_high60": float(c[-1] / c[-60:].max() - 1),
         "new_high60": bool(c[-1] >= c[-61:-1].max()),
+        "prior_high60": float(c[-61:-1].max()),
         "vol_ratio": float(v[-1] / avg_v) if avg_v > 0 else 0.0,
         "vol_ann": float(np.std(r[-20:], ddof=1) * np.sqrt(252)),
     }
@@ -53,6 +60,18 @@ def match(f: dict) -> dict[str, float]:
     if f["new_high60"] and f["vol_ratio"] >= 1.5 and f["rsi"] < 85:
         out["breakout"] = min(f["vol_ratio"], 5.0)
     return out
+
+
+def exit_level(key: str, f: dict) -> float:
+    """收盤跌破這個價位，就代表當初上榜的理由不成立了。"""
+    return f[{"trend": "ma60", "pullback": "ma120", "breakout": "prior_high60"}[key]]
+
+
+def plan(key: str, f: dict) -> dict:
+    watch, what = PLANS[key]
+    level = exit_level(key, f)
+    return {"watch": watch, "exit_price": level,
+            "exit": f"收盤跌破 {level:,.2f} 元（{what}，比現價低 {1 - level / f['close']:.1%}），上榜理由就不成立了"}
 
 
 def reasons(key: str, f: dict, inst: tuple[float, float] | None, inst_days: int) -> list[str]:
@@ -139,7 +158,7 @@ def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tu
                              "close": f["close"], "chg_pct": f["chg_pct"], "rsi": f["rsi"], "r3m": f["r3m"],
                              "reasons": reasons(key, f, i, inst_days.get(s["id"], 1)),
                              "risks": risks(f, valuations.get(s["id"]), i),
-                             "rank_note": rank_note(key, f, bonus)})
+                             "rank_note": rank_note(key, f, bonus), "plan": plan(key, f)})
     for key in out:
         out[key] = sorted(out[key], key=lambda x: -x["score"])[:per_list]
     return out

@@ -336,8 +336,7 @@ class StockPage(QWidget):
         self.a_edge.set(W.fmt_pct(edge), "中位數差距", color_by=edge)
         span = {5: "1 週", 20: "1 個月", 60: "3 個月", 120: "半年"}.get(h, f"{h} 天")
         f = res["current_features"]
-        verdict = ("跟平常差不多——現在這個技術面狀態，歷史上沒有特別的意義。" if abs(edge) < 0.01 and abs(wr - bwr) < 0.06
-                   else ("歷史上類似情境之後表現「比平常好」。" if edge > 0 else "歷史上類似情境之後表現「比平常差」。"))
+        verdict = analog.verdict(res)
         self.a_text.setText(
             f"現在的狀態：近 5 日 {f['r5']:+.1%}、近 20 日 {f['r20']:+.1%}、近 60 日 {f['r60']:+.1%}，"
             f"距季線 {f['ma60_gap']:+.1%}，距一年高點 {f['from_high']:+.1%}。<br><br>"

@@ -38,7 +38,8 @@ def test_spec_is_onefile_gui_noupx():
 
 def test_spec_bundles_and_uses_icon():
     spec = read(f"{NAME}.spec")
-    assert "datas=[('icon.ico', '.')]" in spec, "icon.ico 要附進包裡給視窗圖示用"
+    assert "('icon.ico', '.')" in spec, "icon.ico 要附進包裡給視窗圖示用"
+    assert "('alphascope/picks_history.json', 'alphascope')" in spec, "歷史回算結果要附進包裡"
     assert "icon='icon.ico'" in spec, "EXE(icon=...) 讓 exe 檔案本身有圖示"
 
 

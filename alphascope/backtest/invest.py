@@ -12,7 +12,7 @@ import numpy as np
 
 from alphascope.backtest.costs import CostModel
 from alphascope.backtest.metrics import xirr
-from alphascope.data.store import PriceData
+from alphascope.data.prices import PriceData
 
 
 @dataclass

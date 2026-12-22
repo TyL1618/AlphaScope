@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QTabWidget, QVBoxL
 
 from alphascope import daily
 from alphascope.analysis import market as mk
-from alphascope.analysis import screener, tracking
+from alphascope.analysis import replay, screener, tracking
 from alphascope.data import sources
 from alphascope.data.service import now_tpe
 from alphascope.theme import Colors, change_color, register_themed
@@ -44,6 +44,9 @@ class PickRow(QFrame):
             lay.addWidget(warn)
         if pick.get("rank_note"):
             lay.addWidget(W.label(pick["rank_note"], "muted", wrap=True))
+        if pick.get("plan"):
+            lay.addWidget(W.label("什麼情況理由失效", "muted", bold=True))
+            lay.addWidget(W.label(pick["plan"]["exit"], "secondary", wrap=True))
         row = QHBoxLayout()
         row.addStretch(1)
         btn = QPushButton("看分析 →")
@@ -58,6 +61,7 @@ class PicksPage(QWidget):
         super().__init__()
         self.ctx = ctx
         self.scan = None
+        self.history = replay.load_history()
         self._busy = False
         self.setMinimumSize(940, 760)
         lay = QVBoxLayout(self)
@@ -78,6 +82,9 @@ class PicksPage(QWidget):
         register_themed(self.banner, lambda: f"color: {Colors.WARNING};")
         self.banner.setVisible(False)
         lay.addWidget(self.banner)
+        answer = W.label(replay.headline(self.history), wrap=True, bold=True)
+        register_themed(answer, lambda: f"color: {Colors.WARNING};")
+        lay.addWidget(answer)
         lay.addWidget(W.ExplainLabel(
             "這是「符合條件的觀察名單」，不是買賣建議。先看理由和風險，再到個股分析確認，"
             "也到「績效追蹤」看看這套規則過去到底準不準。"))
@@ -94,8 +101,10 @@ class PicksPage(QWidget):
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_lists(), "觀察名單")
-        self.tabs.addTab(self._build_track(), "績效追蹤")
-        self.tabs.currentChanged.connect(lambda i: i == 1 and self.load_tracking())
+        self.tabs.addTab(self._build_history(), "要抱多久？")
+        track = self._build_track()
+        self.tabs.addTab(track, "績效追蹤")
+        self.tabs.currentChanged.connect(lambda _i: self.tabs.currentWidget() is track and self.load_tracking())
         lay.addWidget(self.tabs, 1)
 
         self.timer = QTimer(self)
@@ -120,12 +129,52 @@ class PicksPage(QWidget):
         for key, (title, rule) in screener.LISTS.items():
             card = W.Card(title, TERMS[key])
             card.add(W.label(rule, "muted", wrap=True))
+            card.add(W.label("觀察期：" + screener.PLANS[key][0], "secondary", wrap=True))
+            past = replay.summary(self.history, key)
+            if past:
+                card.add(W.label(past["verdict"], "secondary", wrap=True, bold=True))
             col = QVBoxLayout()
             col.setSpacing(8)
             card.add(col)
             card.outer.addStretch(1)
             self.columns[key] = col
             h.addWidget(card, 1)
+        return w
+
+    def _build_history(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setSpacing(10)
+        shown = False
+        for key, (title, _rule) in screener.LISTS.items():
+            past = replay.summary(self.history, key)
+            if not past:
+                continue
+            shown = True
+            card = W.Card(f"{title}｜{past['title']}", TERMS[key])
+            card.add(W.label(past["verdict"], wrap=True, bold=True))
+            grid = table(past["columns"], 0)
+            for row in past["rows"]:
+                i = grid.rowCount()
+                grid.insertRow(i)
+                for col, text in enumerate(row):
+                    grid.setItem(i, col, cell(text, align_right=col > 0))
+            grid.setFixedHeight(grid.horizontalHeader().sizeHint().height()
+                                + len(past["rows"]) * grid.verticalHeader().defaultSectionSize() + 6)
+            card.add(grid)
+            card.add(W.label("如果改成「收盤跌破失效價就隔天賣掉」：", "secondary", wrap=True))
+            for line in past["stops"]:
+                card.add(W.label("・" + line, "secondary", wrap=True))
+            v.addWidget(card)
+        if shown:
+            v.addWidget(W.label(past["note"], "muted", wrap=True))
+            v.addWidget(W.ExplainLabel(
+                "怎麼看：先比「賺錢比例」和「任意日」，差不多就代表挑這份名單沒有比亂挑好；"
+                "再看「最差一成」，那是運氣差時要承受的虧損。照失效價出場通常讓大賠變少，"
+                "但小賠的次數變多，整體賺錢比例反而下降——它是控制虧損的方法，不是賺錢的方法。"))
+        else:
+            v.addWidget(W.label("沒有回算資料。", "muted"))
+        v.addStretch(1)
         return w
 
     def _build_track(self) -> QWidget:
@@ -161,7 +210,9 @@ class PicksPage(QWidget):
             self.scan, _ = self.ctx.service.store.get_cache_any_age(CACHE_KEY)
             if self.scan:
                 self.render(self.scan)
-        if daily.needs_rescan(self.scan) or "market_total" not in self.scan:    # 舊版快取沒有說明欄位
+        stale = not self.scan or "market_total" not in self.scan or any(      # 舊版快取沒有說明欄位
+            "plan" not in p for items in self.scan["lists"].values() for p in items)
+        if stale or daily.needs_rescan(self.scan):
             self.run_scan()
 
     def run_scan(self):

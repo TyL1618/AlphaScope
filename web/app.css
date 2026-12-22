@@ -1,10 +1,12 @@
 :root {
   --base: #080c14; --card: #0d1420; --border: #1b3050; --text: #ddeeff; --sub: #9db8d4;
   --muted: #6b8299; --accent: #00d4ff; --up: #ff4060; --down: #1fd67f; --flat: #9db8d4;
+  --amber: #ffb000; --l0: #ffd166; --l1: #c084fc; --l2: #60a5fa;
 }
 :root[data-theme="light"] {
   --base: #eef2f7; --card: #ffffff; --border: #c9d6e5; --text: #15212f; --sub: #3d5266;
   --muted: #6c7f93; --accent: #0079a8; --up: #d0203f; --down: #0b8a4f; --flat: #3d5266;
+  --amber: #b26b00; --l0: #c98a00; --l1: #8b3fd9; --l2: #2563c9;
 }
 * { box-sizing: border-box; }
 body {
@@ -43,12 +45,54 @@ svg.spark { width: 100%; height: 34px; display: block; margin-top: 4px; }
 dialog { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 16px; width: min(92vw, 460px); }
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
 footer { margin-top: 24px; }
-nav { display: flex; gap: 8px; margin-top: 10px; }
-nav button { flex: 1; }
+nav { display: flex; gap: 6px; margin-top: 10px; }
+nav button { flex: 1; padding: 6px 4px; }
 nav button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .warn { color: #d99a00; font-size: .9rem; }
 .rank { opacity: .75; margin-top: 4px; }
+.past { margin: 6px 0 10px; }
+.past summary { font-weight: 700; cursor: pointer; }
+.past table { font-size: .8rem; }
+.past th, .past td { padding: 3px; white-space: nowrap; }
 summary { color: var(--accent); cursor: pointer; }
+
+/* 個股 / 試算 */
+input, select {
+  font: inherit; color: var(--text); background: var(--base); border: 1px solid var(--border);
+  border-radius: 10px; padding: 6px 10px; min-height: 40px; width: 100%; min-width: 0;
+}
+input:disabled { opacity: .4; }
+input[type="checkbox"] { width: 24px; min-height: 24px; accent-color: var(--accent); }
+input[type="date"] { color-scheme: dark; }
+:root[data-theme="light"] input[type="date"] { color-scheme: light; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--base); font-weight: 700; width: 100%; }
+button:disabled { opacity: .5; }
+.searchrow { display: flex; gap: 8px; margin-top: 12px; }
+.searchrow .search { flex: 1; }
+.search { position: relative; }
+.suggest {
+  position: absolute; z-index: 5; left: 0; right: 0; top: 100%; background: var(--card);
+  border: 1px solid var(--border); border-radius: 10px; overflow: hidden;
+}
+.suggest button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chips button { min-height: 34px; padding: 3px 12px; font-size: .9rem; }
+.chips button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.right { text-align: right; }
+.price { font-size: 1.7rem; font-weight: 700; }
+.tiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); margin: 10px 0; }
+.tiles .big { font-size: 1.15rem; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; }
+.legend i { display: inline-block; width: 12px; height: 3px; margin-right: 4px; vertical-align: middle; }
+.readout { min-height: 1.5em; }
+.chart canvas { touch-action: pan-y; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+th, td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 400; }
+#calcForm label { display: grid; grid-template-columns: 10em 1fr; align-items: center; gap: 8px; margin: 8px 0; }
+#calcForm label > span { color: var(--sub); font-size: .9rem; }
 
 /* 電腦 / 平板橫向：同一個網址，改成多欄 */
 @media (min-width: 900px) {
@@ -63,4 +107,11 @@ summary { color: var(--accent); cursor: pointer; }
   #picks > .card { margin: 0; }
   #events .list { columns: 2; column-gap: 32px; }
   #events .list > div { break-inside: avoid; }
+  #stockBody { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+  #stockBody > .card { margin: 0; }
+  #stockBody > .wide { grid-column: 1 / -1; }
+  #stockBody > .tiles { grid-template-columns: repeat(6, 1fr); margin: 0; }
+  .searchrow { max-width: 560px; }
+  #calc:not([hidden]) { display: grid; grid-template-columns: 350px minmax(0, 1fr); gap: 16px; align-items: start; }
+  #calcBody > .card:first-child, #calcForm { margin-top: 12px; }
 }

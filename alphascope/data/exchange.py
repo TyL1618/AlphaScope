@@ -8,6 +8,8 @@ import re
 
 from alphascope.data.net import NetError, get_json
 
+TWSE_HIST = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
+TPEX_HIST = "https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes"
 TWSE_DAY = "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"
 TPEX_DAY = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes"
 TWSE_PER = "https://openapi.twse.com.tw/v1/exchangeReport/BWIBBU_ALL"
@@ -52,6 +54,45 @@ def parse_day(rows: list[dict], market: str) -> list[dict]:
                     "open": num(r.get(k_open)), "value": num(r.get(k_value)) or 0.0,
                     "volume": num(r.get(k_vol)) or 0.0, "date": roc_date(r.get("Date"))})
     return out
+
+
+def _from_table(table: dict, market: str, names: tuple) -> list[dict]:
+    fields = table.get("fields") or []
+    try:
+        i_id, i_name, i_close, i_value, i_vol = (fields.index(n) for n in names)
+    except ValueError:
+        return []
+    out = []
+    for r in table.get("data") or []:
+        sid, close = str(r[i_id]).strip(), num(r[i_close])
+        if COMMON_STOCK.fullmatch(sid) and close is not None:
+            out.append({"id": sid, "name": str(r[i_name]).strip(), "market": market, "close": close,
+                        "value": num(r[i_value]) or 0.0, "volume": num(r[i_vol]) or 0.0})
+    return out
+
+
+def parse_hist_twse(payload: dict) -> list[dict]:
+    """證交所某一天的每日收盤行情。假日回傳 stat 非 OK -> 空。"""
+    if (payload or {}).get("stat") != "OK":
+        return []
+    for t in payload.get("tables") or []:
+        rows = _from_table(t, "twse", ("證券代號", "證券名稱", "收盤價", "成交金額", "成交股數"))
+        if rows:
+            return rows
+    return []
+
+
+def parse_hist_tpex(payload: dict) -> list[dict]:
+    tables = (payload or {}).get("tables") or [{}]
+    return _from_table(tables[0], "tpex", ("代號", "名稱", "收盤", "成交金額(元)", "成交股數"))
+
+
+def historical_snapshot(day) -> list[dict]:
+    """某個過去交易日的上市 + 上櫃普通股行情；非交易日回傳空。回算股票池用。"""
+    twse = parse_hist_twse(get_json(TWSE_HIST, {"date": day.strftime("%Y%m%d"), "type": "ALLBUT0999", "response": "json"}))
+    if not twse:
+        return []
+    return twse + parse_hist_tpex(get_json(TPEX_HIST, {"date": day.strftime("%Y/%m/%d"), "response": "json"}))
 
 
 def parse_per(rows: list[dict]) -> dict[str, dict]:

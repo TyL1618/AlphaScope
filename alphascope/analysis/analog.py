@@ -82,3 +82,10 @@ def find_analogs(close: np.ndarray, dates, horizon: int = 20, k: int = 40, high:
         "current_features": {"r5": cur[0], "r20": cur[1], "r60": cur[2], "ma60_gap": cur[3],
                              "vol_rel": cur[4], "from_high": cur[5]},
     }
+
+
+def verdict(res: dict) -> str:
+    """一句話結論：跟「隨便挑一天」比有沒有差。桌面版與網頁版共用。"""
+    if abs(res["edge"]) < 0.01 and abs(res["win_rate"] - res["base_win_rate"]) < 0.06:
+        return "跟平常差不多——現在這個技術面狀態，歷史上沒有特別的意義。"
+    return "歷史上類似情境之後表現「比平常好」。" if res["edge"] > 0 else "歷史上類似情境之後表現「比平常差」。"

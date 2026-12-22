@@ -13,14 +13,15 @@ import math
 import os
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from alphascope import daily, glossary                             # noqa: E402
-from alphascope.analysis import events, screener                   # noqa: E402
-from alphascope.data import exchange                               # noqa: E402
+from alphascope.analysis import events, replay, screener           # noqa: E402
+from alphascope.data import exchange, sources                      # noqa: E402
 from alphascope.analysis import market as mk                       # noqa: E402
 from alphascope.data.service import GLOBAL_SYMBOLS, DataService, now_tpe  # noqa: E402
 from alphascope.data.store import Store                            # noqa: E402
@@ -76,9 +77,12 @@ def build_payload(service) -> dict:
 
 
 def build_picks(scan: dict) -> dict:
-    return clean({**{k: scan[k] for k in ("scanned_at", "session", "data_date", "analysed")},
+    history = replay.load_history()
+    return clean({"headline": replay.headline(history),
+                  **{k: scan[k] for k in ("scanned_at", "session", "data_date", "analysed")},
                   "method": screener.method_steps(scan.get("market_total"), scan.get("universe", daily.UNIVERSE_SIZE)),
-                  "lists": [{"key": k, "title": title, "rule": rule, "items": scan["lists"].get(k, [])}
+                  "lists": [{"key": k, "title": title, "rule": rule, "items": scan["lists"].get(k, []),
+                             "watch": screener.PLANS[k][0], "history": replay.summary(history, k)}
                             for k, (title, rule) in screener.LISTS.items()]})
 
 
@@ -94,6 +98,32 @@ def optional(out: Path, name: str, build) -> None:
         print(f"{p}  ({p.stat().st_size / 1024:.1f} KB)")
     except Exception as e:
         print("WARN", name, type(e).__name__, e)
+
+
+# 網頁版在瀏覽器裡跑的 Python 模組（只能依賴 numpy；tests/test_webapi.py 會驗證清單完整）
+BUNDLE = ["alphascope/__init__.py", "alphascope/glossary.py", "alphascope/webapi.py",
+          "alphascope/analysis/__init__.py", "alphascope/analysis/analog.py", "alphascope/analysis/fundamentals.py",
+          "alphascope/analysis/indicators.py", "alphascope/analysis/insights.py",
+          "alphascope/backtest/__init__.py", "alphascope/backtest/costs.py", "alphascope/backtest/invest.py",
+          "alphascope/backtest/metrics.py",
+          "alphascope/data/__init__.py", "alphascope/data/adjust.py", "alphascope/data/prices.py"]
+
+
+def build_bundle(out_dir: Path) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    p = out_dir / "py.zip"
+    with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in BUNDLE:
+            z.write(ROOT / name, name)
+    return p
+
+
+def build_symbols(rows: list[dict]) -> list[list[str]]:
+    """股票清單壓成 [代號, 名稱, 市場, 產業]，只留上市櫃與興櫃。"""
+    if len(rows) < 500:
+        raise ValueError(f"股票清單只有 {len(rows)} 筆")
+    return [[r["id"], r["name"], r["market"], r["industry"]] for r in rows
+            if r["market"] in ("twse", "tpex", "emerging") and r["id"].isalnum() and len(r["id"]) <= 6]
 
 
 def usable(payload: dict) -> bool:
@@ -122,6 +152,9 @@ def main(argv: list[str]) -> int:
         return 1
     p = write(payload, out)
     print(f"{p}  ({p.stat().st_size / 1024:.1f} KB)  {payload['generated_at']}")
+    print(build_bundle(out))
+    optional(out, "symbols.json", lambda: build_symbols(sources.parse_stock_info(
+        sources.finmind("TaiwanStockInfo", token=os.environ.get("FINMIND_TOKEN") or None))))
     optional(out, "picks.json", lambda: build_picks(daily.run_scan()))
     optional(out, "events.json",
              lambda: build_events(now_tpe().date(), exchange.ex_dividends(), exchange.holidays()))

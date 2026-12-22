@@ -1,6 +1,6 @@
 // 外殼：先給快取、背景更新（下次開啟就是新版）。資料 data/*：先連網，失敗才用上次的。
-const CACHE = "alphascope-v3";
-const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.json", "icons/icon-192.png"];
+const CACHE = "alphascope-v5";
+const SHELL = ["./", "index.html", "app.css", "app.js", "charts.js", "analysis.js", "worker.js", "manifest.json", "icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

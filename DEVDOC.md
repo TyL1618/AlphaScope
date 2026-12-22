@@ -67,14 +67,24 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 頁面要設 `setMinimumSize`，確保縮小時出捲軸而不是擠壓。
 
 ### 2.3 手機版（PWA）
-唯讀檢視，部署在 GitHub Pages：<https://tyl1618.github.io/AlphaScope/>。同一個網址手機與電腦都能用（寬度 900px 以上改多欄版面）。
+靜態網站，部署在 GitHub Pages：<https://tyl1618.github.io/AlphaScope/>。同一個網址手機與電腦都能用（寬度 900px 以上改多欄版面）。
 
 | 檔案 | 用途 |
 |---|---|
 | `web/` | 靜態外殼（index.html / app.js / app.css / sw.js / manifest.json / icons） |
-| `tools/export_web.py` | 重用桌面版 data / analysis 模組產生 `web/data/market.json`（不需 Qt；`data/` 不進版控） |
+| `web/analysis.js`、`charts.js` | 個股分析、績效試算的畫面與 canvas 圖表 |
+| `web/worker.js` | 模組式 Web Worker：Pyodide（jsdelivr，版本釘在檔案開頭）＋ numpy ＋ `data/py.zip` |
+| `alphascope/webapi.py` | 網頁版計算入口 `analyse()` / `calculate()`，跟桌面版共用同一套分析模組 |
+| `tools/export_web.py` | 重用桌面版模組產生 `web/data/`：market / picks / events / symbols.json、py.zip（不需 Qt；不進版控） |
 | `.github/workflows/pages.yml` | 平日 07:30 / 14:30 / 17:30（台北）產資料並部署；push 相關檔案也會跑 |
 | `requirements-web.txt` | Actions 只裝 numpy（版本須與 requirements.txt 一致） |
+
+**個股 / 試算怎麼跑**：瀏覽器直接向 FinMind 抓原始資料（FinMind 有開 CORS；Yahoo、證交所沒有，所以網頁版沒有盤中價、沒有指數分析）→ 交給 worker 裡的 `webapi` 計算。任何代號都能查，不受每日匯出範圍限制。同一批資料下，價格與試算結果跟桌面版完全一致（`tests/test_webapi.py`）。
+
+- 新增 `webapi` 會 import 的模組時，要加進 `export_web.BUNDLE`，且該模組只能依賴 numpy（`PriceData` 因此獨立到 `data/prices.py`，避免帶進 sqlite3）。
+- 這版 Pyodide 在傳統 worker 用 `importScripts` 會失敗，必須用模組式 worker + `import(pyodide.mjs)`。
+- `loadPackage` 失敗不會丟例外，只呼叫 `errorCallback`。實測（無視窗 Edge）先抓完股價資料時第一次下載 numpy 會被中止（ERR_ABORTED），原因未查明；`worker.js` 重試最多 3 次，且一開分頁就先啟動引擎。
+- Claude 桌面版的內建瀏覽器面板載不到 jsdelivr，要驗證個股 / 試算請用一般瀏覽器。
 
 - 抓到的行情少於一半就讓工作失敗，網站保留上一版。`picks.json`、`events.json` 失敗只警告，不擋部署。
 - 持股體檢與績效追蹤只在桌面版（資料在本機）。
@@ -83,6 +93,18 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - FinMind 匿名額度依 IP 計，Actions 主機共用 IP 可能被限流：到 repo Settings → Secrets 加 `FINMIND_TOKEN`。
 - 行情資料版權屬原資料源，僅供自己與朋友參考。
 - 本機預覽：`python tools/export_web.py` 後用任一靜態伺服器開 `web/`。
+
+### 2.4 名單的觀察期、失效價與歷史回算
+
+| 檔案 | 用途 |
+|---|---|
+| `analysis/screener.py` 的 `PLANS` / `plan()` | 每個型態的觀察期（一般抓法，不是算出來的最佳天數）與失效價（季線 / 半年線 / 突破價） |
+| `analysis/replay.py` | 把三條規則逐日套到過去；`summary()` / `headline()` 是桌面版與網頁版共用的顯示內容 |
+| `tools/backtest_picks.py` | 重算 `alphascope/picks_history.json`（約 5 分鐘，**建議每季跑一次並 commit**） |
+
+- 股票池用每季開始時的成交金額排行（證交所 / 櫃買歷史行情），只套用在之後的日子，避免拿今天的熱門股回放。已下市的股票 Yahoo 抓不到，仍有少量存活者偏差。
+- 持有期間單日變動超過 11% 的交易整筆剔除（減資 / 分割未調整）。不含股利；即時掃描的法人加分未納入。
+- **2022-10～2026-12 的結果：三個名單持有 5 / 20 / 60 天都沒有明顯贏過同一股票池的任意日買進，中位數落後加權指數；照失效價出場會降低賺錢比例（突破型 60 天 52% → 22%），換到較小的最差一成虧損。** 介面必須照實顯示，不要挑好看的天數當建議。改篩選條件後要重跑回算；反覆調條件到回算變好看就是過度最佳化。
 
 ## 3. 環境與相依
 - 一律用專案自己的 `.venv`（`setup_env.bat` 用 `py -3.14` 建立）；**不依賴電腦全域 Python / 套件**。
@@ -172,6 +194,8 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 2026-12-22：由 ProjectScaffold 產生初版骨架。
 - 2026-12-22：v0.1.0 第 1 階段完成——資料層（FinMind + Yahoo、除權息自算調整）、分析 / 回測 / 試算 / 防呆、名詞百科、六個頁面、暗 / 亮主題、16:9、介面倍率、icon、測試、onefile 打包。
 - 2026-12-22：PWA 準備（唯讀市場總覽 + GitHub Actions 部署），公開 repo。
+- 2026-12-22：網頁版補上個股分析與績效試算（Pyodide 在瀏覽器跑同一套 Python）。
+- 2026-12-22：v0.3.0 名單加觀察期、理由失效價與歷史回算（「要抱多久」）。
 - 2026-12-22：v0.2.0 第 2 階段——每日推薦與績效追蹤、事件日曆、持股風險體檢；手機版加觀察名單與日曆。
 
 ## 10. 開發排程
@@ -180,5 +204,5 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 | 1 | 資料層、個股分析、績效試算（DCA / 蒙地卡羅 / 壓力測試）、策略實驗室（9 模板 + 防呆 + 熱圖）、市場總覽、名詞百科、設定、exe 打包 | 完成（v0.1.0） |
 | 2 | 每日推薦（盤前 / 盤中 / 盤後掃描，證交所 + 櫃買全市場盤後資料）與**推薦績效追蹤**（推薦後 5 / 20 / 60 日實際表現，避免自我感覺良好）；事件日曆（除權息、財報、FOMC；法說會與 CPI 未收錄）；持股風險體檢（集中度、相關性、最大可能虧損） | 完成（v0.2.0） |
 | 3 | 紙上交易 + 交易日記（每筆記錄理由與情緒，事後檢討）；積木式策略編輯器（條件積木組合，取代固定模板）；Telegram 推播（盤前摘要、持股異常、推薦清單） | 待做 |
-| 4 | PWA（Android / iOS 朋友用手機看）：靜態網頁 + GitHub Actions 每日產生 JSON 資料，部署 GitHub Pages；只讀檢視（市場總覽、個股、試算），重運算留在 exe | 部分完成：市場總覽、觀察名單、日曆；個股與試算待做 |
+| 4 | PWA（Android / iOS 朋友用手機看）：靜態網頁 + GitHub Actions 每日產生 JSON 資料，部署 GitHub Pages；市場總覽、名單、日曆、個股、試算；回測與持股體檢留在 exe | 完成 |
 | 5 | 機器學習（LightGBM，嚴格 walk-forward 驗證、特徵重要度白話化）；美股支援 | 待做 |

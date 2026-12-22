@@ -32,6 +32,7 @@
 - 名單績效追蹤三原則：只記收盤定案、同一資料日只記第一次、隔天開盤進場（`data/userdata.py`、`analysis/tracking.py`）。
 - 連證交所 / 櫃買要走 `net.ssl_context()`，不要整個關掉憑證驗證。
 - `userdata.db` 是使用者資料（持股、名單紀錄），不可當快取清掉。
+- 網頁版的分析走 `alphascope/webapi.py`：不要在 JavaScript 重寫計算；新依賴模組要加進 `tools/export_web.py` 的 `BUNDLE`。
 - 不做放空 / 槓桿 / 當沖；畫面只描述歷史統計，不下「買 / 賣」指令。
 
 ## DEVDOC 索引
