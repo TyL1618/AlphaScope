@@ -12,7 +12,7 @@ from alphascope.analysis import indicators as ind
 LISTS = {
     "trend": ("趨勢偏強", "收盤在月線、季線、半年線之上且均線依序排列，近三個月上漲，RSI 45–75（還沒過熱）。"),
     "pullback": ("多頭中回檔", "長期趨勢向上（在半年線上、季線往上），短線拉回：RSI 45 以下且靠近季線。"),
-    "breakout": ("放量創新高", "收盤創 60 日新高，成交量超過前 20 日均量 1.5 倍。"),
+    "breakout": ("放量創新高", "收盤創 60 日新高，成交量超過前 20 日均量 1.5 倍，RSI 85 以下。"),
 }
 MIN_BARS = 130
 PICKS_PER_LIST = 8
@@ -56,13 +56,21 @@ def match(f: dict) -> dict[str, float]:
 
 
 def reasons(key: str, f: dict, inst: tuple[float, float] | None, inst_days: int) -> list[str]:
+    """上榜理由：把這個型態的每個條件連同實際數字列出來，使用者可以自己核對。"""
     c = f["close"]
     if key == "trend":
-        out = [f"股價在月線、季線、半年線之上，均線依序排列", f"近三個月 {f['r3m']:+.0%}，RSI {f['rsi']:.0f}"]
+        out = [f"均線排列：收盤 {c:,.2f} ＞ 月線 {f['ma20']:,.2f} ＞ 季線 {f['ma60']:,.2f} ＞ 半年線 {f['ma120']:,.2f}",
+               f"近三個月 {f['r3m']:+.0%}（條件：要上漲）",
+               f"RSI {f['rsi']:.0f}（條件：45–75）",
+               f"距 60 日高點 {f['from_high60']:+.1%}（條件：回落不到 10%）"]
     elif key == "pullback":
-        out = [f"長期仍在半年線上、季線往上", f"短線拉回：RSI {f['rsi']:.0f}，距季線 {c / f['ma60'] - 1:+.1%}"]
+        out = [f"長期向上：收盤 {c:,.2f} ＞ 半年線 {f['ma120']:,.2f}，且季線比 10 天前高",
+               f"RSI {f['rsi']:.0f}（條件：低於 45）",
+               f"距季線 {c / f['ma60'] - 1:+.1%}、月線 {f['ma20']:,.2f}（條件：季線上下 6% 內，或跌到月線下）"]
     else:
-        out = [f"收盤創 60 日新高", f"成交量是前 20 日均量的 {f['vol_ratio']:.1f} 倍"]
+        out = [f"收盤 {c:,.2f} 是 60 日最高",
+               f"成交量是前 20 日均量的 {f['vol_ratio']:.1f} 倍（條件：1.5 倍以上）",
+               f"RSI {f['rsi']:.0f}（條件：低於 85）"]
     if inst:
         foreign, trust = inst
         span = "當日" if inst_days <= 1 else f"近 {inst_days} 日"
@@ -70,6 +78,30 @@ def reasons(key: str, f: dict, inst: tuple[float, float] | None, inst_days: int)
             if shares >= 100_000:          # 100 張以上才提
                 out.append(f"{who}{span}買超 {shares / 1000:,.0f} 張")
     return out
+
+
+def rank_note(key: str, f: dict, bonus: bool) -> str:
+    """同一個名單裡為什麼排這個順位。"""
+    if key == "trend":
+        text = f"排序看「漲得穩不穩」：三個月漲幅 {f['r3m']:+.0%} ÷ 年化波動 {f['vol_ann']:.0%}"
+    elif key == "pullback":
+        text = "排序看「拉回得多、又貼近季線」：RSI 越低、離季線越近越前面"
+    else:
+        text = f"排序看「量放得多大」：量比 {f['vol_ratio']:.1f} 倍（超過 5 倍以 5 倍計）"
+    return text + ("；外資＋投信合計買超，再加 0.1 分" if bonus else "")
+
+
+def method_steps(market_total: int | None, universe: int) -> list[str]:
+    """「這份名單怎麼挑出來的」——桌面版與手機版共用同一份說明。"""
+    total = f"{market_total:,} 檔" if market_total else "全部"
+    return [
+        "只看三種資料：股價、成交量、三大法人買賣超。不讀新聞、不看公告，也沒有使用 AI。",
+        f"第一步：上市櫃普通股 {total}，只留股價 10 元以上、單日成交金額 1 億元以上的。",
+        f"第二步：依成交金額取前 {universe} 檔。冷門股不在掃描範圍。",
+        "第三步：抓每檔一年的日 K。半年內有單日漲跌超過 11% 的（資料錯誤或減資、分割）整檔剔除。",
+        f"第四步：套三種型態的條件，符合的依分數排序，每類最多列 {PICKS_PER_LIST} 檔。",
+        "限制：利多利空消息、財報內容、產業變化都不在判斷範圍，上榜前後請自己查一下這家公司最近發生什麼事。",
+    ]
 
 
 def risks(f: dict, val: dict | None, inst: tuple[float, float] | None) -> list[str]:
@@ -100,12 +132,14 @@ def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tu
             continue
         i = inst.get(s["id"])
         for key, score in match(f).items():
-            if i and i[0] + i[1] > 0:
+            bonus = bool(i and i[0] + i[1] > 0)
+            if bonus:
                 score += 0.1
             out[key].append({"id": s["id"], "name": s["name"], "market": s["market"], "score": float(score),
                              "close": f["close"], "chg_pct": f["chg_pct"], "rsi": f["rsi"], "r3m": f["r3m"],
                              "reasons": reasons(key, f, i, inst_days.get(s["id"], 1)),
-                             "risks": risks(f, valuations.get(s["id"]), i)})
+                             "risks": risks(f, valuations.get(s["id"]), i),
+                             "rank_note": rank_note(key, f, bonus)})
     for key in out:
         out[key] = sorted(out[key], key=lambda x: -x["score"])[:per_list]
     return out

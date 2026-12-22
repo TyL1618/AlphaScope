@@ -47,3 +47,20 @@ nav { display: flex; gap: 8px; margin-top: 10px; }
 nav button { flex: 1; }
 nav button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .warn { color: #d99a00; font-size: .9rem; }
+.rank { opacity: .75; margin-top: 4px; }
+summary { color: var(--accent); cursor: pointer; }
+
+/* 電腦 / 平板橫向：同一個網址，改成多欄 */
+@media (min-width: 900px) {
+  body { max-width: 1240px; }
+  nav { max-width: 520px; }
+  #app:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: stretch; }
+  #app > .card { margin: 0; }
+  #app > h2, #app > .grid { grid-column: 1 / -1; }
+  #app > .grid { grid-template-columns: repeat(5, 1fr); }
+  #picks:not([hidden]) { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: start; }
+  #picks > p, #picks > details { grid-column: 1 / -1; margin: 0; }
+  #picks > .card { margin: 0; }
+  #events .list { columns: 2; column-gap: 32px; }
+  #events .list > div { break-inside: avoid; }
+}

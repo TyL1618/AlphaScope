@@ -169,3 +169,16 @@ def test_portfolio_handles_missing_and_short_data():
                            {"symbol": "B", "name": "B", "shares": 1, "pd": None}])
     assert a["ok"] and not a["ok_history"] and a["symbols"] == ["A"]
     portfolio.warnings(a)
+
+
+def test_picks_explain_why_with_real_numbers():
+    c, v = _series()
+    c[-1] = min(c[-61:-1].max() * 1.02, c[-2] * 1.099)
+    v[-1] = 3e6
+    out = screener.screen([{"id": "A", "name": "A", "market": "twse"}], {"A": (c, v)},
+                          {"A": (500_000, 0)}, {"A": 5}, {})
+    pick = out["breakout"][0]
+    assert any("3.0 倍" in r for r in pick["reasons"]) and any("外資近 5 日買超 500 張" in r for r in pick["reasons"])
+    assert "量比" in pick["rank_note"] and "加 0.1" in pick["rank_note"]
+    steps = screener.method_steps(1900, 150)
+    assert any("不讀新聞" in x for x in steps) and any("1,900 檔" in x for x in steps)

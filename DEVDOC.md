@@ -67,7 +67,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 頁面要設 `setMinimumSize`，確保縮小時出捲軸而不是擠壓。
 
 ### 2.3 手機版（PWA）
-唯讀檢視，部署在 GitHub Pages：<https://tyl1618.github.io/AlphaScope/>。
+唯讀檢視，部署在 GitHub Pages：<https://tyl1618.github.io/AlphaScope/>。同一個網址手機與電腦都能用（寬度 900px 以上改多欄版面）。
 
 | 檔案 | 用途 |
 |---|---|
@@ -159,6 +159,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - **還沒放進版面（沒有 parent）的 widget 不可 `setVisible(True)`**：會變成獨立的小視窗，exe 啟動時在螢幕上閃一下。`ExplainLabel._set_shown()` 沒 parent 時只做隱藏。
 - 自訂座標軸（`PctAxis`、`MoneyAxis`）要 `enableAutoSIPrefix(False)`，否則 pyqtgraph 會在軸標題自動加「(x0.001)」。
 - **Python 3.14 連證交所 / 櫃買會 `CERTIFICATE_VERIFY_FAILED: Missing Subject Key Identifier`**：3.13 起預設開 `VERIFY_X509_STRICT`。`net.ssl_context()` 只對這兩個網域關掉該旗標，憑證鏈與主機名稱照常驗證。
+- 名單只依股價、成交量、法人買賣超（不含新聞 / 語言模型）。改篩選條件時，`screener.reasons()`、`rank_note()`、`method_steps()` 與 `LISTS` 的規則文字要一起改，畫面上的說明才不會跟實際行為不一致。
 - 績效追蹤的原則：只記收盤定案的名單、同一資料日只記第一次、進場價用隔天開盤。改規則時不要破壞這三點。
 - 側邊欄項目多，150% 縮放下視窗高度僅約 470：`MainWindow.resizeEvent` 切換緊湊間距，導覽列另包 QScrollArea。
 - 盤中成交量是累計到目前為止，不能拿來跟整天均量比；體檢卡在盤中改標「盤中累計量」。

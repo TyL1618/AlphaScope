@@ -135,4 +135,4 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
     now = now_tpe()
     return {"scanned_at": now.isoformat(timespec="minutes"), "session": session_name(now),
             "data_date": data_date, "complete": is_complete(data_date, now),
-            "universe": len(universe), "analysed": len(hist), "lists": lists, "errors": errors}
+            "market_total": len(snapshot), "universe": len(universe), "analysed": len(hist), "lists": lists, "errors": errors}

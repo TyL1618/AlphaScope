@@ -77,6 +77,7 @@ def build_payload(service) -> dict:
 
 def build_picks(scan: dict) -> dict:
     return clean({**{k: scan[k] for k in ("scanned_at", "session", "data_date", "analysed")},
+                  "method": screener.method_steps(scan.get("market_total"), scan.get("universe", daily.UNIVERSE_SIZE)),
                   "lists": [{"key": k, "title": title, "rule": rule, "items": scan["lists"].get(k, [])}
                             for k, (title, rule) in screener.LISTS.items()]})
 

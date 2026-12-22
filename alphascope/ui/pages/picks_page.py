@@ -34,12 +34,15 @@ class PickRow(QFrame):
         register_themed(price, lambda v=pick["chg_pct"]: f"color: {change_color(v)};")
         head.addWidget(price)
         lay.addLayout(head)
+        lay.addWidget(W.label("為什麼上榜", "muted", bold=True))
         for text in pick["reasons"]:
-            lay.addWidget(W.label("・" + text, "secondary", wrap=True))
+            lay.addWidget(W.label("✔ " + text, "secondary", wrap=True))
         for text in pick["risks"]:
             warn = W.label("⚠ " + text, wrap=True)
             register_themed(warn, lambda: f"color: {Colors.WARNING};")
             lay.addWidget(warn)
+        if pick.get("rank_note"):
+            lay.addWidget(W.label(pick["rank_note"], "muted", wrap=True))
         row = QHBoxLayout()
         row.addStretch(1)
         btn = QPushButton("看分析 →")
@@ -78,6 +81,16 @@ class PicksPage(QWidget):
             "這是「符合條件的觀察名單」，不是買賣建議。先看理由和風險，再到個股分析確認，"
             "也到「績效追蹤」看看這套規則過去到底準不準。"))
 
+        self.method_btn = QPushButton()
+        self.method_btn.setProperty("cls", "ghost")
+        self.method_btn.setCheckable(True)
+        self.method_btn.toggled.connect(self._toggle_method)
+        lay.addWidget(self.method_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        self.method = W.ExplainLabel(always=True)
+        lay.addWidget(self.method)
+        self._set_method({})
+        self._toggle_method(False)
+
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_lists(), "觀察名單")
         self.tabs.addTab(self._build_track(), "績效追蹤")
@@ -86,6 +99,16 @@ class PicksPage(QWidget):
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.auto_scan)
+
+    # ───── 篩選方式說明 ─────
+    def _set_method(self, scan: dict):
+        steps = screener.method_steps(scan.get("market_total"), scan.get("universe", daily.UNIVERSE_SIZE))
+        self.method.setText("<br>".join(steps))
+        self.method.setVisible(self.method_btn.isChecked())
+
+    def _toggle_method(self, on: bool):
+        self.method_btn.setText(("▾ " if on else "▸ ") + "這份名單怎麼挑的？（只看股價、量、法人；不看新聞、沒用 AI）")
+        self.method.setVisible(on)
 
     # ───── 版面 ─────
     def _build_lists(self) -> QWidget:
@@ -137,7 +160,7 @@ class PicksPage(QWidget):
             self.scan, _ = self.ctx.service.store.get_cache_any_age(CACHE_KEY)
             if self.scan:
                 self.render(self.scan)
-        if daily.needs_rescan(self.scan):
+        if daily.needs_rescan(self.scan) or "market_total" not in self.scan:    # 舊版快取沒有說明欄位
             self.run_scan()
 
     def run_scan(self):
@@ -173,6 +196,7 @@ class PicksPage(QWidget):
 
     def render(self, scan: dict):
         self.scan = scan
+        self._set_method(scan)
         at = dt.datetime.fromisoformat(scan["scanned_at"])
         note = "盤中資料尚未收盤，成交量是累計到現在" if scan["session"] == "盤中" else (
             "名單以最近一個收盤日為準")

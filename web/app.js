@@ -124,14 +124,18 @@ function renderPicks(d) {
   const box = $("picks");
   box.replaceChildren(
     el("p", { class: "muted", text: `${d.session}掃描｜資料日 ${d.data_date}｜分析成交最熱的 ${d.analysed} 檔` }),
-    el("p", { class: "explain", text: "這是照固定規則篩出的觀察名單，不是買賣建議。先看理由和風險。" }));
+    el("p", { class: "explain", text: "這是照固定規則篩出的觀察名單，不是買賣建議。只看股價、成交量、法人，不看新聞、沒用 AI。" }),
+    el("details", { class: "card" },
+      el("summary", { text: "這份名單怎麼挑的？" }),
+      ...(d.method || []).map((t) => el("p", { class: "muted", text: t }))));
   for (const list of d.lists) {
     const rows = list.items.map((p) => el("div", {},
       el("div", { class: "row" },
         el("strong", { text: `${p.id}　${p.name}` }),
         el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　${pct(p.chg_pct)}` })),
-      ...p.reasons.map((t) => el("div", { class: "muted", text: "・" + t })),
-      ...p.risks.map((t) => el("div", { class: "warn", text: "⚠ " + t }))));
+      ...p.reasons.map((t) => el("div", { class: "muted", text: "✔ " + t })),
+      ...p.risks.map((t) => el("div", { class: "warn", text: "⚠ " + t })),
+      p.rank_note ? el("div", { class: "muted rank", text: p.rank_note }) : null));
     box.append(el("section", { class: "card" },
       el("h2", { text: list.title }), el("p", { class: "muted", text: list.rule }),
       rows.length ? el("div", { class: "list" }, ...rows) : el("p", { class: "muted", text: "目前沒有符合條件的股票。" })));
