@@ -160,10 +160,11 @@ class StockPage(QWidget):
             row.addWidget(b)
         row.addStretch(1)
         v.addLayout(row)
-        v.addWidget(W.label("「碰到機率」＝期間內曾經到過這個價。「賣了賺錢 / 平均」＝一到這個價就賣（沒到就期滿賣），賺錢的比例與平均報酬。",
+        v.addWidget(W.label("「碰到機率」＝期間內曾經到過這個價。「賺錢機率 / 平均賺賠」＝掛這個價，一到就賣（沒到就期滿賣）的結果。"
+                            "「—」＝幾乎到不了（不到 5%），等於抱到期，看下面的對照組。",
                             "muted", wrap=True))
         tables = QHBoxLayout()
-        self.up_table = table(["漲到", "價位", "碰到機率", "賣了賺錢", "賣了平均"], 205)
+        self.up_table = table(["漲到", "價位", "碰到機率", "賺錢機率", "平均賺賠"], 205)
         self.down_table = table(["跌到", "價位", "碰到機率"], 205)
         tables.addWidget(self.up_table, 5)
         tables.addWidget(self.down_table, 3)
@@ -192,10 +193,10 @@ class StockPage(QWidget):
                 t.insertRow(i)
                 t.setItem(i, 0, cell(f"{'+' if sign > 0 else '-'}{x['pct']:.0%}", change_color(sign), align_right=False))
                 t.setItem(i, 1, cell(f"{x['price']:,.2f}"))
-                t.setItem(i, 2, cell(f"{x['prob']:.0%}"))
+                t.setItem(i, 2, cell(x["chance"]))
                 if sign > 0:
-                    t.setItem(i, 3, cell(f"{x['win']:.0%}"))
-                    t.setItem(i, 4, cell(f"{x['mean']:+.1%}", change_color(x["mean"])))
+                    t.setItem(i, 3, cell("—" if x["rare"] else f"{x['win']:.0%}"))
+                    t.setItem(i, 4, cell("—") if x["rare"] else cell(f"{x['mean']:+.1%}", change_color(x["mean"])))
         self.reach_hold.setText(f"對照組「抱著不設目標，{r['label']}後賣」：賺錢比例 {r['hold']['win']:.0%}、"
                                 f"平均 {r['hold']['mean']:+.1%}。{r['verdict']}")
         self.reach_note.setText(d["note"])

@@ -18,6 +18,7 @@ DOWN = (0.05, 0.10, 0.20, 0.30)
 VOL_EDGES = (0.0, 0.30, 0.45, 0.60, 0.80, 99.0)
 VOL_DAYS = 20
 SPLIT = "2025-01-01"                  # 校準檢查：這天以前估機率、以後驗證
+RARE = 0.05                           # 碰到機率低於這個，「到價就賣」幾乎等於抱到期，不另外列數字
 
 
 def volatility(close: np.ndarray) -> float:
@@ -116,6 +117,10 @@ def _verdict(b: dict) -> str:
             "換一段時間可能就不同。")
 
 
+def chance(p: float) -> str:
+    return "<1%" if p < 0.01 else f"{p:.0%}"
+
+
 def lookup(table: dict | None, close: np.ndarray) -> dict:
     """給畫面用的資料。close：到最新一天的收盤價。"""
     vol = volatility(close)
@@ -129,9 +134,10 @@ def lookup(table: dict | None, close: np.ndarray) -> dict:
         if not b:
             continue
         rows.append({"days": horizon, "label": label, "n": b["n"], "hold": b["hold"], "verdict": _verdict(b),
-                     "up": [{"pct": x, "price": price * (1 + x), "prob": p, **t}
+                     "up": [{"pct": x, "price": price * (1 + x), "prob": p, "chance": chance(p), "rare": p < RARE, **t}
                             for x, p, t in zip(UP, b["up"], b["take"])],
-                     "down": [{"pct": x, "price": price * (1 - x), "prob": p} for x, p in zip(DOWN, b["down"])]})
+                     "down": [{"pct": x, "price": price * (1 - x), "prob": p, "chance": chance(p)}
+                              for x, p in zip(DOWN, b["down"])]})
     lo, hi = VOL_EDGES[k], VOL_EDGES[k + 1]
     group = f"{lo:.0%} 以上" if hi > 10 else f"{hi:.0%} 以下" if lo == 0 else f"{lo:.0%}～{hi:.0%}"
     note = (f"這檔最近的年化波動是 {vol:.0%}，表格用的是波動 {group} 的股票過去的實際走勢，不是預測這家公司。"

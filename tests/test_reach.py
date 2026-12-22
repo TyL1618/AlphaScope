@@ -37,6 +37,8 @@ def test_build_and_lookup():
     assert d["ok"] and [r["days"] for r in d["rows"]] == [5, 15, 60]
     row = d["rows"][1]
     assert row["up"][1]["price"] == d["price"] * 1.10 and row["verdict"] and "不是預測" in d["note"]
+    far = d["rows"][0]["up"][-1]                       # 一週內漲 40%：幾乎不可能，畫面顯示「—」
+    assert far["rare"] and far["chance"] == "<1%" and reach.chance(0.34) == "34%"
     assert reach.lookup(table, np.ones(5))["ok"] is False and reach.lookup(None, hist["s3"]["close"])["ok"] is False
 
 

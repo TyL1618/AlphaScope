@@ -287,14 +287,15 @@ function reachCards(d) {
   const draw = (days) => {
     const r = data.rows.find((x) => x.days === days) || data.rows[0];
     box.replaceChildren(
-      el("h2", { text: "漲到" }),
-      table(["漲幅", "價位", "碰到", "賣了賺", "平均"], r.up.map((x) =>
-        [["+" + share(x.pct), "up"], fmt(x.price), share(x.prob), share(x.win), [pc(x.mean), tone(x.mean)]])),
+      el("h2", { text: "漲到（到價就賣）" }),
+      table(["漲幅", "價位", "碰到機率", "賺錢機率", "平均賺賠"], r.up.map((x) =>
+        [["+" + share(x.pct), "up"], fmt(x.price), x.chance, ...(x.rare ? ["—", "—"] : [share(x.win), [pc(x.mean), tone(x.mean)]])])),
+      r.up.some((x) => x.rare) ? el("p", { class: "muted", text: "「—」＝幾乎到不了，等於抱到期。" }) : el("span"),
       el("p", { class: "muted", text: `抱到期不設目標：賺錢 ${share(r.hold.win)}、平均 ${pc(r.hold.mean)}` }),
       el("h2", { text: "跌到" }),
-      table(["跌幅", "價位", "碰到機率"], r.down.map((x) => [["-" + share(x.pct), "down"], fmt(x.price), share(x.prob)])),
+      table(["跌幅", "價位", "碰到機率"], r.down.map((x) => [["-" + share(x.pct), "down"], fmt(x.price), x.chance])),
       fold("怎麼看這兩張表",
-        el("p", { class: "muted", text: "「碰到」＝期間內曾經到過這個價。「賣了賺 / 平均」＝一到價就賣（沒到就期滿賣），賺錢的比例與平均報酬。各列機率不能相加。" }),
+        el("p", { class: "muted", text: "「碰到」＝期間內曾經到過這個價。「賺錢機率 / 平均賺賠」＝掛這個價，一到就賣（沒到就期滿賣）的結果，已扣手續費與證交稅。各列機率不能相加。" }),
         el("p", { text: r.verdict }),
         el("p", { class: "muted", text: data.note })));
   };
