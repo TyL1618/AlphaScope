@@ -39,7 +39,9 @@ async function finmind(dataset, id, start) {
   const key = `${dataset}|${id}|${start}`;
   const hit = fmCache.get(key);
   if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.rows;
-  const res = await fetch(`${FINMIND}?dataset=${dataset}&data_id=${encodeURIComponent(id)}&start_date=${start}`);
+  const token = getSettings().token;          // 選填：自己的 FinMind token，只會送給 FinMind
+  const res = await fetch(`${FINMIND}?dataset=${dataset}&data_id=${encodeURIComponent(id)}&start_date=${start}` +
+    (token ? "&token=" + encodeURIComponent(token) : ""));
   const body = await res.json().catch(() => ({}));
   if (res.status === 402 || body.status === 402) throw new Error("資料源的免費額度用完了（每小時有上限），請晚一點再試");
   if (!res.ok || (body.status && body.status !== 200)) throw new Error("資料源回報錯誤：" + (body.msg || res.status));
@@ -211,7 +213,9 @@ function renderStock(d) {
         el("div", { class: "price", text: fmt(s.close) }),
         el("div", { text: `${signed(s.change)}（${pct(s.change_pct)}）` }))),
     el("div", { class: "muted", text: `收盤資料 ${s.date}（沒有盤中價）｜共 ${fmt(d.bars, 0)} 個交易日，${d.first_date} 起` }),
-    el("button", { type: "button", text: "用這支去試算 →", click: () => openCalc(d.sid) }));
+    el("div", { class: "chips" },
+      el("button", { type: "button", text: "用這支去試算 →", click: () => openCalc(d.sid) }),
+      el("button", { type: "button", text: "模擬買進 →", click: () => openPaper(d.sid) })));
 
   const facts = tiles(
     tile("一年高低位置", "hi52", share(s.pos52), `低 ${fmt(s.lo52)}｜高 ${fmt(s.hi52)}`),
@@ -269,8 +273,32 @@ function renderStock(d) {
     chips([[5, "1 週"], [20, "1 個月"], [60, "3 個月"], [120, "半年"]], 20, drawAnalog), analogBox);
   drawAnalog(20);
 
-  const body = [head, facts, chart, ...health, analog, ...fundamentalCards(d), ...dividendCards(d)];
+  const body = [head, facts, chart, ...reachCards(d), ...health, analog, ...fundamentalCards(d), ...dividendCards(d)];
   $("stockBody").replaceChildren(...body);
+}
+
+/* 價位機率：買進後碰到各價位的歷史機率（表格由 alphascope/analysis/reach.py 提供） */
+function reachCards(d) {
+  const data = d.reach;
+  if (!data || !data.ok) return [];
+  const box = el("div");
+  const draw = (days) => {
+    const r = data.rows.find((x) => x.days === days) || data.rows[0];
+    box.replaceChildren(
+      el("p", { class: "muted", text: "「碰到」＝期間內曾經到過這個價。「賣了賺 / 平均」＝一到價就賣（沒到就期滿賣），賺錢的比例與平均報酬。" }),
+      el("h2", { text: "漲到" }),
+      table(["漲幅", "價位", "碰到", "賣了賺", "平均"], r.up.map((x) =>
+        [["+" + share(x.pct), "up"], fmt(x.price), share(x.prob), share(x.win), [pc(x.mean), tone(x.mean)]])),
+      el("p", { class: "muted", text: `對照：抱著不設目標、${r.label}後賣，賺錢比例 ${share(r.hold.win)}、平均 ${pc(r.hold.mean)}。` }),
+      el("p", { text: r.verdict }),
+      el("h2", { text: "跌到" }),
+      table(["跌幅", "價位", "碰到機率"], r.down.map((x) => [["-" + share(x.pct), "down"], fmt(x.price), share(x.prob)])),
+      el("p", { class: "muted", text: data.note }));
+  };
+  const node = el("section", { class: "card wide" }, el("h2", {}, "買進後碰到各價位的機率"),
+    chips(data.rows.map((r) => [r.days, r.label + "內"]), 15, draw), box);
+  draw(15);
+  return [node];
 }
 
 function fundamentalCards(d) {
@@ -326,7 +354,7 @@ function initCalc() {
   const saved = JSON.parse(localStorage.getItem("calc") || "{}");
   const yearsAgo = (y) => `${Number(taipeiToday().slice(0, 4)) - y}${taipeiToday().slice(4).replace("02-29", "02-28")}`;
   const v = { symbol: "0050", mode: "dca", initial: 100000, monthly: 5000, day: 6, step_up: 0, start: yearsAgo(10),
-    reinvest: true, discount: 10, future: 10, hold: 5, ...saved };
+    reinvest: true, future: 10, hold: 5, ...saved, discount: getSettings().discount };
   const search = searchBox(v.symbol);
   const num = (name, min, max, step) => el("input", { type: "number", name, value: v[name], min, max, step, inputmode: "decimal" });
   const mode = el("select", { name: "mode" }, el("option", { value: "dca", text: "定期定額" }),
@@ -360,6 +388,7 @@ function initCalc() {
     const id = resolveId(search.input.value);
     const params = { mode: mode.value, start: start.value, reinvest: reinvest.checked };
     for (const [k, node] of Object.entries(fields)) params[k] = Number(node.value) || 0;
+    params.settings = labSettings();
     if (!id) { $("calcMsg").textContent = "找不到這個代號或名稱"; return; }
     localStorage.setItem("calc", JSON.stringify({ ...params, symbol: id }));
     const mine = ++calcRun;
@@ -444,15 +473,18 @@ function renderCalc(d) {
 
 /* ───── 分頁切換 ───── */
 const symbolsReady = loadSymbols();
-window.onTab = async (name) => {
-  if (name !== "stock" && name !== "calc") return;
+tabHooks.stock = async () => {
   startEngine();
   await symbolsReady;
-  if (name === "stock" && !$("stockBody")) {
+  if (!$("stockBody")) {
     initStock();
     loadStock(stockShown || localStorage.getItem("symbol") || "0050");
   }
-  if (name === "calc") initCalc();
+};
+tabHooks.calc = async () => {
+  startEngine();
+  await symbolsReady;
+  initCalc();
 };
 
 window.openStock = async (id) => {

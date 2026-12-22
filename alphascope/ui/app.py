@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 
-from PyQt6.QtCore import QEvent, QSize, Qt, QTimer
+from PyQt6.QtCore import QPoint, QEvent, QSize, Qt, QTimer
 from PyQt6.QtGui import QFont, QGuiApplication, QIcon, QPainter, QColor, QLinearGradient
 from PyQt6.QtWidgets import (QButtonGroup, QHBoxLayout, QLabel, QMainWindow, QPushButton, QScrollArea,
                              QStackedWidget, QStatusBar, QVBoxLayout, QWidget)
@@ -87,6 +87,7 @@ class MainWindow(QMainWindow):
         ("picks", "每日推薦", "盤前 / 盤中 / 盤後觀察名單"),
         ("stock", "個股分析", "輸入代號，白話體檢"),
         ("portfolio", "持股體檢", "風險集中在哪裡"),
+        ("paper", "模擬交易", "假錢練習 + 交易日記"),
         ("calc", "績效試算", "定期定額 / 未來區間"),
         ("lab", "策略實驗室", "回測 + 防呆警報"),
         ("events", "事件日曆", "除權息 / 財報 / 休市"),
@@ -180,13 +181,14 @@ class MainWindow(QMainWindow):
         from alphascope.ui.pages.picks_page import PicksPage
         from alphascope.ui.pages.portfolio_page import PortfolioPage
         from alphascope.ui.pages.glossary_page import GlossaryPage
+        from alphascope.ui.pages.paper_page import PaperPage
         from alphascope.ui.pages.lab_page import LabPage
         from alphascope.ui.pages.market_page import MarketPage
         from alphascope.ui.pages.settings_page import SettingsPage
         from alphascope.ui.pages.stock_page import StockPage
         classes = {"market": MarketPage, "stock": StockPage, "calc": CalcPage, "lab": LabPage,
                    "glossary": GlossaryPage, "settings": SettingsPage,
-                   "picks": PicksPage, "portfolio": PortfolioPage, "events": EventsPage}
+                   "picks": PicksPage, "portfolio": PortfolioPage, "paper": PaperPage, "events": EventsPage}
         for pid, _, _ in self.PAGES:
             page = classes[pid](self.ctx)
             page.setObjectName("page")
@@ -279,9 +281,10 @@ class MainWindow(QMainWindow):
             x, y, w, h = (int(v) for v in geo)
             w, h = winstyle.fit_16_9(av.width() - fw, av.height() - fh, max(w, self.minimumWidth()), 10 ** 6)
             self.resize(w, h)
-            scr = self.screen() or QGuiApplication.primaryScreen()
-            if scr and scr.availableGeometry().contains(x + 40, y + 20):
-                self.move(x, y)
+            scr = QGuiApplication.screenAt(QPoint(x + 40, y + 20))
+            if scr:                                 # 整個視窗（含外框）要留在螢幕內，不能只看左上角
+                g = scr.availableGeometry()
+                self.move(max(g.left(), min(x, g.right() + 1 - w - fw)), max(g.top(), min(y, g.bottom() + 1 - h - fh)))
             return
         w, h = winstyle.fit_16_9(int((av.width() - fw) * 0.86), int((av.height() - fh) * 0.86), 1600, 900)
         w, h = max(w, self.minimumWidth()), max(h, self.minimumHeight())

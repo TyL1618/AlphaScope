@@ -1,10 +1,12 @@
 """持股體檢：輸入持股，看集中度、相關性、波動與歷史上最慘會虧多少。資料只存在這台電腦。"""
 from __future__ import annotations
 
+from pathlib import Path
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
-from PyQt6.QtWidgets import (QDoubleSpinBox, QHBoxLayout, QPushButton, QSpinBox, QTableWidgetItem, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtWidgets import (QDoubleSpinBox, QFileDialog, QHBoxLayout, QMessageBox, QPushButton, QSpinBox,
+                             QTableWidgetItem, QVBoxLayout, QWidget)
 
 from alphascope.analysis import portfolio
 from alphascope.theme import Colors, change_color, register_theme_callback
@@ -13,6 +15,27 @@ from alphascope.ui.pages.stock_page import cell, table
 from alphascope.ui.worker import run_async
 
 LEVEL = {"bad": ("✖", "DANGER"), "warn": ("⚠", "WARNING"), "good": ("✔", "SUCCESS")}
+
+
+def analyse_holdings(service, holdings: list[dict]) -> dict:
+    """抓股價並分析（在背景執行緒呼叫；持股體檢頁與 Telegram 推播共用）。"""
+    rows, failed = [], []
+    for h in holdings:
+        info = service.resolve(h["symbol"])
+        try:
+            pd = service.get_prices(info["yahoo"])
+        except Exception:
+            pd = None
+            failed.append(h["symbol"])
+        industry = "ETF" if info["kind"] == "etf" else info.get("industry", "")
+        rows.append({**h, "name": info["name"], "industry": industry, "pd": pd})
+    try:
+        bench = service.get_prices("^TWII")
+    except Exception:
+        bench = None
+    res = portfolio.analyse(rows, bench)
+    res["failed"] = failed
+    return res
 
 
 class PortfolioPage(QWidget):
@@ -48,6 +71,10 @@ class PortfolioPage(QWidget):
         rm = QPushButton("刪除選取")
         rm.clicked.connect(self.remove_selected)
         bar.addWidget(rm)
+        for text, slot in (("匯出", self.export_file), ("匯入", self.import_file)):
+            b = QPushButton(text)
+            b.clicked.connect(slot)
+            bar.addWidget(b)
         card.add(bar)
         self.msg = W.label("1 張 = 1000 股。持股只存在這台電腦，不會上傳。", "muted", wrap=True)
         card.add(self.msg)
@@ -97,6 +124,30 @@ class PortfolioPage(QWidget):
         self.cost.setValue(0)
         self.analyse()
 
+    def export_file(self):
+        path, _ = QFileDialog.getSaveFileName(self, "匯出持股", "alphascope-holdings.json", "JSON (*.json)")
+        if path:
+            Path(path).write_text(portfolio.dump_holdings(self.ctx.userdata.holdings()), encoding="utf-8")
+            self.msg.setText(f"已匯出到 {path}（可以到網頁版匯入）")
+
+    def import_file(self):
+        path, _ = QFileDialog.getOpenFileName(self, "匯入持股", "", "JSON (*.json)")
+        if not path:
+            return
+        try:
+            rows = portfolio.load_holdings(Path(path).read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, ValueError) as e:
+            self.msg.setText(f"匯入失敗：{e}")
+            return
+        old = self.ctx.userdata.holdings()
+        if old and QMessageBox.question(self, "匯入持股", "匯入會取代目前的持股清單，繼續嗎？") != QMessageBox.StandardButton.Yes:
+            return
+        for h in old:
+            self.ctx.userdata.remove_holding(h["symbol"])
+        for h in rows:
+            self.ctx.userdata.set_holding(h["symbol"], h["shares"], h["cost"])
+        self.analyse()
+
     def remove_selected(self):
         rows = {i.row() for i in self.pos_table.selectedIndexes()}
         for r in rows:
@@ -114,27 +165,7 @@ class PortfolioPage(QWidget):
             return
         self.msg.setText("分析中…")
 
-        def work():
-            svc = self.ctx.service
-            rows, failed = [], []
-            for h in holdings:
-                info = svc.resolve(h["symbol"])
-                try:
-                    pd = svc.get_prices(info["yahoo"])
-                except Exception:
-                    pd = None
-                    failed.append(h["symbol"])
-                industry = "ETF" if info["kind"] == "etf" else info.get("industry", "")
-                rows.append({**h, "name": info["name"], "industry": industry, "pd": pd})
-            try:
-                bench = svc.get_prices("^TWII")
-            except Exception:
-                bench = None
-            res = portfolio.analyse(rows, bench)
-            res["failed"] = failed
-            return res
-
-        run_async(self, work, on_done=self._show,
+        run_async(self, analyse_holdings, self.ctx.service, holdings, on_done=self._show,
                   on_error=lambda m: self.msg.setText("分析失敗：" + m.splitlines()[0]))
 
     def _rerender(self):

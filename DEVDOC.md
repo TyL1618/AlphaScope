@@ -17,9 +17,10 @@
 | 市場總覽 | 盤前氣氛（費半 / ADR / 美股 / 夜盤加權）、台指期日夜盤、外資台指期淨部位、大盤多空（200 日線）、國際行情磚、加權指數圖；盤中每 15 分鐘自動更新 |
 | 個股分析 | 輸入代號或名稱（模糊搜尋 3200 檔）→ K 線 + 均線 + 成交量、關鍵數字、白話體檢卡、相似歷史情境、估值 / 月營收 / 三大法人 / 融資券、配息與股數事件 |
 | 績效試算 | 一次投入 / 定期定額（含每年加碼、股利再投入）→ 過去實績（XIRR、最慘帳面）、未來 P10–P90 區間（區塊自助法蒙地卡羅）、歷史壓力測試（任一天開始持有 N 年） |
-| 策略實驗室 | 9 種策略模板，參數欄位自動產生 → 權益曲線對照買進持有、防呆警報（樣本數 / 隨機對照 / 樣本外 / 參數敏感度 / 前視偏差 / 倖存者偏差）、參數熱圖、買賣點與逐筆明細、逐年報酬 |
-| 名詞百科 | 約 75 個名詞，每個五層解釋（一句話 / 比喻 / 詳細 / 怎麼看 / 常見誤會），任何頁面的「?」與底線名詞都會跳到這裡 |
-| 設定 | 主題、介面大小 100/125/150%、小白模式、手續費折扣 / 最低手續費 / 滑價、FinMind token、資料夾 |
+| 策略實驗室 | 9 種策略模板 + 積木式自訂策略，參數欄位自動產生 → 權益曲線對照買進持有、防呆警報（樣本數 / 隨機對照 / 樣本外 / 參數敏感度 / 前視偏差 / 倖存者偏差）、參數熱圖、買賣點與逐筆明細、逐年報酬 |
+| 模擬交易 | 假錢帳戶、下一個開盤價成交、理由與心情必填、檢討、帳戶走勢對照大盤、匯出 / 匯入 |
+| 名詞百科 | 約 85 個名詞，每個五層解釋（一句話 / 比喻 / 詳細 / 怎麼看 / 常見誤會），任何頁面的「?」與底線名詞都會跳到這裡 |
+| 設定 | 主題、介面大小 100/125/150%、小白模式、手續費折扣 / 最低手續費 / 滑價、FinMind token、Telegram 推播、資料夾 |
 
 ## 2. 檔案結構
 | 檔案 | 用途 |
@@ -42,7 +43,9 @@
 | `alphascope/ui/charts.py` | pyqtgraph 圖表：`PriceChart`、`LineChart`、`HistChart`、`HeatmapChart`、`Sparkline`、各種座標軸 |
 | `alphascope/ui/widgets.py` | 小白模式、名詞彈窗 / 連結、`Card`、`StatTile`、`InsightCard`、`PageHeader`、`SymbolSearch` |
 | `alphascope/ui/worker.py` | `run_async`：QThreadPool 背景執行，generation 機制丟棄過期結果 |
-| `alphascope/ui/pages/*.py` | 六個頁面 |
+| `alphascope/ui/pages/*.py` | 各頁面 |
+| `alphascope/ui/block_dialog.py`、`notify.py` | 積木策略編輯視窗；Telegram 推播（背景送出、每個資料日自動一次） |
+| `alphascope/data/telegram.py`、`analysis/digest.py` | Bot API（錯誤訊息不含 token）；推播文字（三邊共用） |
 | `alphascope/daily.py` | 每日掃描流程與場次 / 重掃規則（桌面版與 Actions 共用） |
 | `alphascope/data/exchange.py` | 證交所 / 櫃買：全市場行情、估值、三大法人、除權息預告、休市日 |
 | `alphascope/data/userdata.py` | `userdata.db`：持股、歷史名單（跟股價快取分開） |
@@ -73,11 +76,18 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 |---|---|
 | `web/` | 靜態外殼（index.html / app.js / app.css / sw.js / manifest.json / icons） |
 | `web/analysis.js`、`charts.js` | 個股分析、績效試算的畫面與 canvas 圖表 |
+| `web/paper.js`、`portfolio.js`、`lab.js`、`glossary.js`、`settings.js` | 模擬交易、持股體檢、策略實驗室（含積木）、名詞百科、設定 / 備份 / Telegram |
 | `web/worker.js` | 模組式 Web Worker：Pyodide（jsdelivr，版本釘在檔案開頭）＋ numpy ＋ `data/py.zip` |
-| `alphascope/webapi.py` | 網頁版計算入口 `analyse()` / `calculate()`，跟桌面版共用同一套分析模組 |
-| `tools/export_web.py` | 重用桌面版模組產生 `web/data/`：market / picks / events / symbols.json、py.zip（不需 Qt；不進版控） |
+| `alphascope/webapi.py` | 網頁版計算入口（`analyse`、`calculate`、`lab_run`、`paper_run`、`portfolio_run`、`check_backup`…），跟桌面版共用同一套模組 |
+| `tools/export_web.py` | 產生 `web/data/`：market / picks / picks_log / tracking / events / glossary / symbols.json、py.zip（不需 Qt；不進版控） |
 | `.github/workflows/pages.yml` | 平日 07:30 / 14:30 / 17:30（台北）產資料並部署；push 相關檔案也會跑 |
 | `requirements-web.txt` | Actions 只裝 numpy（版本須與 requirements.txt 一致） |
+
+**功能一致性原則**：新功能要桌面版與網頁版一起做；計算寫在共用模組（`analysis/`、`backtest/`），兩邊只負責畫面。
+
+**網頁版的使用者資料**存在 localStorage：`holdings`、`paper`、`blocks`、`settings`、`theme`。全部備份格式 `{"type":"alphascope-backup", holdings, paper, blocks, settings}`（不含任何 token）；桌面版的持股與模擬交易也能匯入它。
+
+**名單紀錄（績效追蹤）**：網站沒有資料庫，`export_web.previous_log()` 每次部署先讀回上一版的 `data/picks_log.json` 再接上今天的。404 代表第一次；其他錯誤讓部署失敗（寧可保留舊版，不要把紀錄洗掉）。
 
 **個股 / 試算怎麼跑**：瀏覽器直接向 FinMind 抓原始資料（FinMind 有開 CORS；Yahoo、證交所沒有，所以網頁版沒有盤中價、沒有指數分析）→ 交給 worker 裡的 `webapi` 計算。任何代號都能查，不受每日匯出範圍限制。同一批資料下，價格與試算結果跟桌面版完全一致（`tests/test_webapi.py`）。
 
@@ -87,14 +97,15 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - Claude 桌面版的內建瀏覽器面板載不到 jsdelivr，要驗證個股 / 試算請用一般瀏覽器。
 
 - 抓到的行情少於一半就讓工作失敗，網站保留上一版。`picks.json`、`events.json` 失敗只警告，不擋部署。
-- 持股體檢與績效追蹤只在桌面版（資料在本機）。
+- 網頁版做不到：盤中價（資料源沒開 CORS）、跨裝置自動同步（沒有帳號 / 伺服器）、網頁關閉時推播個人資料。
+- 網站排程的 Telegram 推播：repo Secrets 有 `TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID` 才會送，每個資料日一次、只含公開名單。
 - 首次建 Pages 時，`github-pages` 環境預設只允許 `master` 部署，需把 `main` 加進 Deployment branches。
 - GitHub 排程常延遲；**公開 repo 超過 60 天沒有任何活動，排程會被自動停用**（到 Actions 頁重新啟用）。
 - FinMind 匿名額度依 IP 計，Actions 主機共用 IP 可能被限流：到 repo Settings → Secrets 加 `FINMIND_TOKEN`。
 - 行情資料版權屬原資料源，僅供自己與朋友參考。
 - 本機預覽：`python tools/export_web.py` 後用任一靜態伺服器開 `web/`。
 
-### 2.4 名單的觀察期、失效價與歷史回算
+### 2.4 名單的觀察期、失效價、歷史回算與價位機率
 
 | 檔案 | 用途 |
 |---|---|
@@ -105,6 +116,13 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 股票池用每季開始時的成交金額排行（證交所 / 櫃買歷史行情），只套用在之後的日子，避免拿今天的熱門股回放。已下市的股票 Yahoo 抓不到，仍有少量存活者偏差。
 - 持有期間單日變動超過 11% 的交易整筆剔除（減資 / 分割未調整）。不含股利；即時掃描的法人加分未納入。
 - **2022-10～2026-12 的結果：三個名單持有 5 / 20 / 60 天都沒有明顯贏過同一股票池的任意日買進，中位數落後加權指數；照失效價出場會降低賺錢比例（突破型 60 天 52% → 22%），換到較小的最差一成虧損。** 介面必須照實顯示，不要挑好看的天數當建議。改篩選條件後要重跑回算；反覆調條件到回算變好看就是過度最佳化。
+
+**價位機率表**（`analysis/reach.py` → `alphascope/reach_table.json`，同一支 `backtest_picks.py` 產生）：依「最近 20 天年化波動」分 5 組，統計買進（隔天開盤）後 5 / 15 / 60 個交易日內最高 / 最低價碰到各幅度的比例，以及「到價就賣」的賺錢比例與平均報酬。
+- 校準：只用 2025 年以前估、之後驗證，平均差與最大差寫在表裡並顯示在畫面上。高波動組近兩年實際比估的高約 10 個百分點。
+- **結論（2022-10～2026-12）：停利價設低會提高賺錢次數，但平均報酬沒有比抱著不動好。** 所以介面只列機率與對照，不給「該賣的價位」。
+
+### 2.5 積木策略
+`backtest/blocks.py`：`make(spec)` 把條件積木轉成一般的 `Strategy`，回測 / 防呆 / 熱圖不用另外改。停損停利看收盤價、隔天開盤成交；被停損 / 停利 / 到期出場後，進場條件要先消失再出現才會再買。新增積木只要在 `BLOCKS` 加一筆（兩邊介面自動長出來），`tests/test_blocks.py` 會檢查它不偷看未來。
 
 ## 3. 環境與相依
 - 一律用專案自己的 `.venv`（`setup_env.bat` 用 `py -3.14` 建立）；**不依賴電腦全域 Python / 套件**。
@@ -155,7 +173,9 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 ### 6.1 config.json 欄位
 持股與歷史名單在 `data\userdata.db`，**刪除會遺失**（跟可重新下載的 `alphascope.db` 不同）。
 
-`theme`（dark/light）、`ui_scale`（1.0/1.25/1.5）、`novice`、`fee_discount`（0.28 = 2.8 折）、`min_fee`、`odd_min_fee`、`slippage`、`finmind_token`、`last_symbol`、`window`（[x,y,w,h]）、`launch_count`。缺的欄位由 `settings.DEFAULTS` 補。
+模擬帳戶（`docs.paper`）與積木策略（`docs.blocks`）也在 `userdata.db`。
+
+`theme`（dark/light）、`ui_scale`（1.0/1.25/1.5）、`novice`、`fee_discount`（0.28 = 2.8 折）、`min_fee`、`odd_min_fee`、`slippage`、`finmind_token`、`telegram_token`、`telegram_chat`、`telegram_auto`、`telegram_portfolio`、`telegram_last`（token 以明文存在本機設定檔）、`last_symbol`、`window`（[x,y,w,h]）、`launch_count`。缺的欄位由 `settings.DEFAULTS` 補。
 
 ## 7. 測試
 - `run_tests.bat`（或 `.venv\Scripts\python.exe -m pytest`）。`NO_PAUSE=1` 可跳過結尾 pause。測試不連網。
@@ -168,6 +188,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - `test_fundamentals.py`：營收年增 / 月增、法人連買連賣、介面倍率夾值、台指期近月與夜盤判斷。
 - `test_phase2.py`：交易所資料解析、篩選規則、追蹤進場時點與不可覆寫、事件順延、持股風險、SSL 放寬範圍。
 - `test_web.py`：匯出為合法 JSON、外殼檔案齊全、requirements-web 版本一致。
+- `test_paper.py`、`test_blocks.py`、`test_reach.py`、`test_telegram.py`、`test_webapi.py`：模擬交易規則、積木不偷看未來與停損停利、價位機率算法、推播不外洩 token、網頁版入口與打包清單完整。
 - `test_window.py`：offscreen 建主視窗（不 show 就不連網）、16:9 與最小尺寸、主題切換、名詞跳轉。
 
 ## 8. 踩雷與刻意不做的事
@@ -195,14 +216,15 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 2026-12-22：v0.1.0 第 1 階段完成——資料層（FinMind + Yahoo、除權息自算調整）、分析 / 回測 / 試算 / 防呆、名詞百科、六個頁面、暗 / 亮主題、16:9、介面倍率、icon、測試、onefile 打包。
 - 2026-12-22：PWA 準備（唯讀市場總覽 + GitHub Actions 部署），公開 repo。
 - 2026-12-22：網頁版補上個股分析與績效試算（Pyodide 在瀏覽器跑同一套 Python）。
-- 2026-12-22：v0.3.0 名單加觀察期、理由失效價與歷史回算（「要抱多久」）。
 - 2026-12-22：v0.2.0 第 2 階段——每日推薦與績效追蹤、事件日曆、持股風險體檢；手機版加觀察名單與日曆。
+- 2026-12-22：v0.3.0 名單加觀察期、理由失效價與歷史回算（「要抱多久」）。
+- 2026-12-22：v0.4.0 第 3 階段——模擬交易、積木策略、Telegram 推播、價位機率表；網頁版補齊所有頁面（功能與桌面版一致）。
 
 ## 10. 開發排程
 | 階段 | 內容 | 狀態 |
 |---|---|---|
 | 1 | 資料層、個股分析、績效試算（DCA / 蒙地卡羅 / 壓力測試）、策略實驗室（9 模板 + 防呆 + 熱圖）、市場總覽、名詞百科、設定、exe 打包 | 完成（v0.1.0） |
 | 2 | 每日推薦（盤前 / 盤中 / 盤後掃描，證交所 + 櫃買全市場盤後資料）與**推薦績效追蹤**（推薦後 5 / 20 / 60 日實際表現，避免自我感覺良好）；事件日曆（除權息、財報、FOMC；法說會與 CPI 未收錄）；持股風險體檢（集中度、相關性、最大可能虧損） | 完成（v0.2.0） |
-| 3 | 紙上交易 + 交易日記（每筆記錄理由與情緒，事後檢討）；積木式策略編輯器（條件積木組合，取代固定模板）；Telegram 推播（盤前摘要、持股異常、推薦清單） | 待做 |
-| 4 | PWA（Android / iOS 朋友用手機看）：靜態網頁 + GitHub Actions 每日產生 JSON 資料，部署 GitHub Pages；市場總覽、名單、日曆、個股、試算；回測與持股體檢留在 exe | 完成 |
+| 3 | 紙上交易 + 交易日記（每筆記錄理由與情緒，事後檢討）；積木式策略編輯器（條件積木組合，取代固定模板）；Telegram 推播（推薦清單、持股提醒） | 完成（v0.4.0） |
+| 4 | PWA（Android / iOS 朋友用手機看）：靜態網頁 + GitHub Actions 每日產生 JSON 資料，部署 GitHub Pages；v0.4.0 起功能與桌面版一致 | 完成 |
 | 5 | 機器學習（LightGBM，嚴格 walk-forward 驗證、特徵重要度白話化）；美股支援 | 待做 |

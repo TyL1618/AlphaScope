@@ -16,7 +16,7 @@ import numpy as np
 from alphascope.backtest import engine
 from alphascope.backtest.metrics import TRADING_DAYS
 from alphascope.backtest.strategies import Strategy
-from alphascope.data.store import PriceData
+from alphascope.data.prices import PriceData
 
 
 @dataclass
@@ -51,8 +51,9 @@ def _segments(pos: np.ndarray) -> list[tuple[int, int]]:
 
 def valid_params(p: dict) -> bool:
     """快線要比慢線短、買進門檻要比賣出門檻低（均線交叉、MACD、RSI、KD 共用）。"""
-    if "fast" in p and "slow" in p and p["fast"] >= p["slow"]:
-        return False
+    for k in p:                                   # 積木策略的參數名稱有前綴，例如 entry0_fast
+        if k.endswith("fast") and k[:-4] + "slow" in p and p[k] >= p[k[:-4] + "slow"]:
+            return False
     if "low" in p and "high" in p and p["low"] >= p["high"]:
         return False
     return True

@@ -24,14 +24,25 @@
   <button type="button" data-tab="picks" aria-pressed="false">名單</button>
   <button type="button" data-tab="stock" aria-pressed="false">個股</button>
   <button type="button" data-tab="calc" aria-pressed="false">試算</button>
+  <button type="button" data-tab="lab" aria-pressed="false">回測</button>
+  <button type="button" data-tab="portfolio" aria-pressed="false">持股</button>
+  <button type="button" data-tab="paper" aria-pressed="false">模擬</button>
   <button type="button" data-tab="events" aria-pressed="false">日曆</button>
+  <button type="button" data-tab="glossary" aria-pressed="false">名詞</button>
+  <button type="button" data-tab="settings" aria-pressed="false">設定</button>
 </nav>
 <p id="updated" class="muted">載入中…</p>
 <main id="app"></main>
 <main id="picks" hidden></main>
+<main id="tracking" hidden></main>
 <main id="events" hidden></main>
 <main id="stock" hidden></main>
 <main id="calc" hidden></main>
+<main id="lab" hidden></main>
+<main id="portfolio" hidden></main>
+<main id="paper" hidden></main>
+<main id="glossary" hidden></main>
+<main id="settings" hidden></main>
 <footer class="muted">
   資料來源：FinMind、Yahoo Finance、證交所、櫃買中心。市場、名單、日曆每天盤前與盤後更新；個股與試算在開啟時抓收盤資料、在你的裝置上計算。都不是即時報價。<br>
   所有內容由歷史資料計算，僅供參考，不是買賣建議。
@@ -41,10 +52,15 @@
   <p id="sheetShort"></p>
   <p id="sheetAnalogy" class="explain"></p>
   <p id="sheetPitfall" class="muted"></p>
-  <form method="dialog"><button type="submit">知道了</button></form>
+  <form method="dialog" class="chips"><button type="submit">知道了</button><button type="submit" id="sheetMore">看完整解釋</button></form>
 </dialog>
 <script src="app.js"></script>
 <script src="charts.js"></script>
 <script src="analysis.js"></script>
+<script src="paper.js"></script>
+<script src="portfolio.js"></script>
+<script src="lab.js"></script>
+<script src="glossary.js"></script>
+<script src="settings.js"></script>
 </body>
 </html>

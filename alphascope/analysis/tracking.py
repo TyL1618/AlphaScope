@@ -4,10 +4,13 @@
 """
 from __future__ import annotations
 
+import datetime as dt
+
 import numpy as np
 
 HORIZONS = (5, 20, 60)
 ROUND_TRIP_COST = 0.001425 * 2 + 0.003      # 手續費（未打折）買賣各一次 + 股票證交稅
+LOG_DAYS = 330                              # 網頁版紀錄保留天數（歷史股價抓一年）
 
 
 def outcome(pick_date: str, hist: dict, horizon: int) -> float | None:
@@ -51,3 +54,14 @@ def summarize(rows: list[dict]) -> list[dict]:
                         "win": float(np.mean([v > 0 for v in vals])), "mean": float(np.mean(vals)),
                         "median": float(np.median(vals)), "excess": float(np.mean(ex)) if ex else None})
     return out
+
+
+def append_log(log: list[dict], scan: dict) -> list[dict]:
+    """網頁版的名單紀錄（桌面版存在 userdata.db）：收盤定案才記、同一資料日只記第一次、太舊的丟掉。"""
+    cut = (dt.date.fromisoformat(scan["data_date"]) - dt.timedelta(days=LOG_DAYS)).isoformat()
+    log = [r for r in log if r["data_date"] >= cut]
+    if scan.get("complete") and not any(r["data_date"] == scan["data_date"] for r in log):
+        log += [{"data_date": scan["data_date"], "list": key, "symbol": p["id"], "name": p["name"],
+                 "market": p["market"], "price": p["close"]}
+                for key, items in scan["lists"].items() for p in items]
+    return log

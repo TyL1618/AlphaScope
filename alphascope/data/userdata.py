@@ -1,4 +1,4 @@
-"""使用者自己的資料（持股、歷史名單）：userdata.db。跟股價快取分開，刪快取資料庫不會弄丟。"""
+"""使用者自己的資料（持股、歷史名單、模擬交易）：userdata.db。跟股價快取分開，刪快取資料庫不會弄丟。"""
 from __future__ import annotations
 
 import json
@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS picks (
     name TEXT, market TEXT, price REAL, reasons TEXT,
     PRIMARY KEY (data_date, list, symbol)
 );
+CREATE TABLE IF NOT EXISTS docs (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
 
@@ -60,3 +61,13 @@ class UserData:
             rows = c.execute("SELECT data_date,list,symbol,name,market,price FROM picks "
                              "WHERE data_date>=? ORDER BY data_date DESC, list, symbol", (since,)).fetchall()
         return [dict(zip(("data_date", "list", "symbol", "name", "market", "price"), r)) for r in rows]
+
+    # ───── JSON 文件（模擬交易帳戶、自組策略） ─────
+    def doc(self, key: str) -> str | None:
+        with closing(self._conn()) as c:
+            row = c.execute("SELECT value FROM docs WHERE key=?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set_doc(self, key: str, value: str) -> None:
+        with closing(self._conn()) as c, c:
+            c.execute("INSERT OR REPLACE INTO docs(key,value) VALUES (?,?)", (key, value))

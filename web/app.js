@@ -1,6 +1,6 @@
 "use strict";
 // 網頁版。市場 / 名單 / 日曆：GitHub Actions 每天算好放在 data/*.json，這裡只負責顯示；
-// 個股 / 試算：見 analysis.js。
+// 其他分頁（個股、試算、模擬、持股、回測、名詞、設定）：見 analysis.js 與各自的 .js。
 // 一律用 textContent 塞資料（不用 innerHTML），資料內容不會被當成 HTML 執行。
 
 const $ = (id) => document.getElementById(id);
@@ -17,6 +17,35 @@ function el(tag, props = {}, ...kids) {
   return node;
 }
 
+const tabHooks = {};          // 分頁名稱 -> 切到該頁時要做的事（各功能的 .js 註冊）
+
+const SETTINGS_DEFAULT = { discount: 10, min_fee: 20, odd_min_fee: 1, slippage: 0.05, token: "", scale: 100, novice: true };
+function getSettings() {
+  try { return { ...SETTINGS_DEFAULT, ...JSON.parse(localStorage.getItem("settings") || "{}") }; }
+  catch (e) { return { ...SETTINGS_DEFAULT }; }
+}
+
+function download(name, text) {
+  const a = el("a", { href: URL.createObjectURL(new Blob([text || ""], { type: "application/json" })), download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function pickFile(onText) {
+  const input = el("input", { type: "file", accept: ".json,application/json" });
+  input.addEventListener("change", async () => { if (input.files[0]) onText(await input.files[0].text()); });
+  input.click();
+}
+
+function applySettings() {
+  const s = getSettings();
+  document.documentElement.style.fontSize = s.scale + "%";          // 版面用 rem，字和欄位一起放大
+  document.documentElement.dataset.novice = s.novice ? "on" : "off";
+  document.dispatchEvent(new Event("themechange"));                 // 圖表重畫
+}
+
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 const fmt = (x, d = 2) => (isNum(x) ? x.toLocaleString("zh-TW", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—");
 const signed = (x, d = 2) => (isNum(x) ? (x > 0 ? "+" : "") + fmt(x, d) : "—");
@@ -30,8 +59,9 @@ function help(id) {
   const t = terms[id];
   if (!t) return null;
   return el("button", {
-    class: "help", text: "?",
+    class: "help", type: "button", text: "?",
     click: () => {
+      $("sheet").dataset.term = id;
       $("sheetName").textContent = t.name;
       $("sheetShort").textContent = t.short;
       $("sheetAnalogy").textContent = t.analogy;
@@ -119,6 +149,14 @@ function render(d) {
       spark(q.spark, cls),
       el("div", { class: "muted", text: q.date ? "資料日期 " + q.date.slice(5) : "暫時抓不到" }));
   });
+  const tw = d.taiex;
+  if (tw) {
+    const chart = card("台灣加權指數（近一年，含 200 日均線）", "taiex", lineChart({ x: tw.dates,
+      series: [{ name: "加權指數", y: tw.close, color: "--accent", width: 2 }, { name: "200 日均線", y: tw.ma200, color: "--amber" }],
+      readout: (i) => `${tw.dates[i]}　收盤 ${fmt(tw.close[i], 0)}　均線 ${fmt(tw.ma200[i], 0)}` }));
+    chart.classList.add("wide");
+    app.append(chart);
+  }
   app.append(el("h2", { text: "國際行情" }), el("div", { class: "grid" }, ...tiles));
 }
 
@@ -152,7 +190,9 @@ function renderPicks(d) {
       ...p.risks.map((t) => el("div", { class: "warn", text: "⚠ " + t })),
       p.rank_note ? el("div", { class: "muted rank", text: p.rank_note }) : null,
       p.plan ? el("div", { class: "rank", text: "理由失效：" + p.plan.exit }) : null,
-      el("button", { type: "button", text: "看分析 →", click: () => openStock(p.id) })));
+      el("div", { class: "chips" },
+        el("button", { type: "button", text: "看分析 →", click: () => openStock(p.id) }),
+        el("button", { type: "button", text: "模擬買進 →", click: () => openPaper(p.id) }))));
     box.append(el("section", { class: "card" },
       el("h2", { text: list.title }), el("p", { class: "muted", text: list.rule }),
       list.watch ? el("p", { text: "觀察期：" + list.watch }) : null,
@@ -161,13 +201,52 @@ function renderPicks(d) {
   }
 }
 
+let eventData = null;
+
 function renderEvents(d) {
-  const rows = d.items.map((e) => el("div", {},
+  eventData = d;
+  const off = JSON.parse(localStorage.getItem("eventOff") || "[]");
+  const mineOnly = localStorage.getItem("eventMine") === "1";
+  const mine = new Set(JSON.parse(localStorage.getItem("holdings") || "[]").map((h) => h.symbol));
+  const cats = [...new Map(d.items.map((e) => [e.cat, e.label]))];
+  const filters = el("div", { class: "chips" }, ...cats.map(([cat, label]) => el("button", {
+    type: "button", text: label, "aria-pressed": String(!off.includes(cat)),
+    click: () => {
+      localStorage.setItem("eventOff", JSON.stringify(off.includes(cat) ? off.filter((c) => c !== cat) : [...off, cat]));
+      renderEvents(d);
+    } })),
+  el("button", { type: "button", text: "除權息只看我的持股", "aria-pressed": String(mineOnly),
+    click: () => { localStorage.setItem("eventMine", mineOnly ? "0" : "1"); renderEvents(d); } }));
+  const shown = d.items.filter((e) => !off.includes(e.cat) && !(mineOnly && e.cat === "exdiv" && !mine.has(e.symbol)));
+  const rows = shown.map((e) => el("div", {},
     el("div", { class: "row" },
-      el("strong", { text: e.title }), el("span", { class: "muted num", text: e.date.slice(5) })),
+      el("strong", { text: (e.cat === "exdiv" && mine.has(e.symbol) ? "★ " : "") + e.title }),
+      el("span", { class: "muted num", text: e.date.slice(5) })),
     el("div", { class: "muted", text: `${e.label}｜${e.note}` })));
   $("events").replaceChildren(el("section", { class: "card" },
-    el("h2", { text: `接下來 ${d.days} 天` }), el("div", { class: "list" }, ...rows)));
+    el("h2", { text: `接下來 ${d.days} 天` }), filters,
+    rows.length ? el("div", { class: "list" }, ...rows) : el("p", { class: "muted", text: "沒有符合篩選的事件。" })));
+}
+
+function renderTracking(t) {
+  const pctOr = (v) => (v === null || v === undefined ? "—" : (v > 0 ? "+" : "") + (v * 100).toFixed(1) + "%");
+  const tbl = (head, rows) => el("div", { class: "scroll" }, el("table", { class: "num" },
+    el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { text: h })))),
+    el("tbody", {}, ...rows.map((r) => el("tr", {}, ...r.map((c) => el("td", { text: c })))))));
+  const body = [el("h2", { text: "績效追蹤：這些名單後來怎麼了" })];
+  if (!t.count) {
+    body.push(el("p", { class: "muted", text: "還沒有紀錄。網站從今天起每個交易日收盤後記下名單，滿 5 個交易日後開始看得到結果。" }));
+  } else {
+    body.push(el("p", { class: "muted", text: `${t.since} 起共 ${t.days} 天、${t.count} 筆，其中 ${t.matured} 筆滿 5 個交易日。算法：名單隔天開盤買、持有 N 天收盤賣，扣手續費與證交稅。${t.matured < 30 ? "樣本少於 30 筆時，數字參考價值很低。" : ""}` }));
+    if (t.summary.length) {
+      body.push(tbl(["名單", "持有", "筆數", "賺錢比例", "中位數", "比大盤"],
+        t.summary.map((s) => [s.title, s.horizon + " 天", String(s.n), (s.win * 100).toFixed(0) + "%", pctOr(s.median), pctOr(s.excess)])));
+    }
+    body.push(el("details", {}, el("summary", { text: "最近的逐筆紀錄" }),
+      tbl(["名單日", "股票", "當時價", "5 天", "20 天", "60 天"],
+        t.rows.map((r) => [r.data_date.slice(5), `${r.symbol} ${r.name}`, fmt(r.price), pctOr(r.r5), pctOr(r.r20), pctOr(r.r60)]))));
+  }
+  $("tracking").replaceChildren(el("section", { class: "card past" }, ...body));
 }
 
 async function loadExtra(id, file, draw) {
@@ -185,14 +264,19 @@ function showTab(name) {
     const on = btn.dataset.tab === name;
     btn.setAttribute("aria-pressed", String(on));
     $(btn.dataset.tab).hidden = !on;
+    if (on && btn.parentElement.scrollWidth > btn.parentElement.clientWidth) btn.scrollIntoView({ inline: "center", block: "nearest" });
   }
-  $("updated").hidden = name === "stock" || name === "calc";      // 那是每日資料檔的時間，跟個股 / 試算無關
-  if (window.onTab) window.onTab(name);
+  $("tracking").hidden = name !== "picks";
+  $("updated").hidden = !["app", "picks", "events"].includes(name);   // 那是每日資料檔的時間，只跟這三頁有關
+  if (name === "events" && eventData) renderEvents(eventData);    // 持股可能改過
+  if (tabHooks[name]) tabHooks[name]();
 }
 for (const btn of document.querySelectorAll("nav button")) btn.addEventListener("click", () => showTab(btn.dataset.tab));
 
 async function load() {
+  await loadGlossary();                       // 先載名詞，各頁畫面上的「?」才會出現
   loadExtra("picks", "picks.json", renderPicks);
+  loadExtra("tracking", "tracking.json", renderTracking);
   loadExtra("events", "events.json", renderEvents);
   try {
     const res = await fetch("data/market.json", { cache: "no-cache" });
@@ -218,4 +302,5 @@ $("themeBtn").addEventListener("click", () => {
 // 從背景切回來時重抓（手機 PWA 常常好幾天沒有真的關掉）
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
-load();
+applySettings();
+window.addEventListener("DOMContentLoaded", load);          // 等其他 .js 都載完

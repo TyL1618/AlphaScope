@@ -34,11 +34,15 @@ jobs:
         with:
           python-version: "3.14"
       - run: pip install -r requirements-web.txt
+      - id: pages
+        uses: actions/configure-pages@v5
       - name: Export data
         run: python tools/export_web.py web/data
         env:
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
-      - uses: actions/configure-pages@v5
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web

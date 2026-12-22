@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 from alphascope.backtest.costs import CostModel
-from alphascope.data.store import PriceData
+from alphascope.data.prices import PriceData
 
 
 def run(pd: PriceData, target: np.ndarray, capital: float = 100_000, costs: CostModel | None = None,

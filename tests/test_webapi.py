@@ -10,6 +10,9 @@ import pytest
 
 from alphascope import webapi
 from alphascope.analysis import indicators as ind
+from alphascope import glossary
+from alphascope.analysis import paper, portfolio, tracking
+from alphascope.backtest import strategies
 from alphascope.backtest import invest
 from alphascope.backtest.costs import CostModel
 from alphascope.data import adjust
@@ -98,3 +101,82 @@ def test_symbol_list_is_compact_and_guarded():
     assert len(export_web.build_symbols(rows)) == 600
     with pytest.raises(ValueError):
         export_web.build_symbols(rows[:10])
+
+
+def test_paper_run_goes_through_a_whole_round():
+    raw = fake_raw()
+    raws = json.dumps({"symbols": {"2330": raw}, "bench": raw["price"]})
+    opened = json.loads(webapi.paper_run("", raws, json.dumps({"type": "reset", "cash": 500_000}), "{}"))
+    assert opened["report"]["cash"] == 500_000 and opened["symbols"] == []
+    placed = json.loads(webapi.paper_run(opened["state"], raws, json.dumps(
+        {"type": "place", "symbol": "2330", "name": "台積電", "side": "buy", "shares": 10, "reason": "測試",
+         "mood": "冷靜分析過"}), json.dumps({"discount": 6, "min_fee": 20, "slippage": 0.05})))
+    assert placed["report"]["pending"] and placed["symbols"] == ["2330"] and "開盤價成交" in placed["note"]
+    gone = json.loads(webapi.paper_run(placed["state"], raws, json.dumps({"type": "cancel", "id": 1}), "{}"))
+    assert gone["report"]["pending"] == []
+    with pytest.raises(ValueError, match="不能放空"):
+        webapi.paper_run(gone["state"], raws, json.dumps(
+            {"type": "place", "symbol": "2330", "side": "sell", "shares": 1, "reason": "x"}), "{}")
+
+
+def test_portfolio_run_and_backup_format():
+    raw = fake_raw()
+    holdings = [{"symbol": "2330", "name": "台積電", "industry": "半導體", "shares": 1000, "cost": 100},
+                {"symbol": "9999", "name": "x", "industry": "", "shares": 1, "cost": None}]
+    d = json.loads(webapi.portfolio_run(json.dumps(holdings), json.dumps(
+        {"symbols": {"2330": raw}, "bench": raw["price"]})))
+    assert d["ok"] and d["failed"] == ["9999"] and d["warnings"] and "beta" in d
+    text = portfolio.dump_holdings(holdings[:1])
+    assert json.loads(webapi.check_holdings(text)) == [{"symbol": "2330", "shares": 1000, "cost": 100}]
+    for bad in ("{}", '{"type":"alphascope-holdings","holdings":[{"symbol":"2330","shares":-1}]}'):
+        with pytest.raises(ValueError):
+            webapi.check_holdings(bad)
+
+
+def test_tracking_log_and_export():
+    scan = {"data_date": "2026-03-03", "complete": True,
+            "lists": {"trend": [{"id": "2330", "name": "台積電", "market": "twse", "close": 100.0}]}}
+    log = tracking.append_log([{"data_date": "2024-01-02", "list": "trend", "symbol": "1101", "name": "x",
+                                "market": "twse", "price": 1}], scan)
+    assert [r["symbol"] for r in log] == ["2330"]                       # 太舊的丟掉
+    assert tracking.append_log(log, scan) == log                        # 同一天只記一次
+    assert tracking.append_log(log, {**scan, "data_date": "2026-03-04", "complete": False}) == log
+    days = [f"2026-03-{d:02d}" for d in range(2, 12)]
+    hist = {"dates": days, "open": np.arange(100, 110.0), "close": np.arange(100, 110.0), "volume": np.ones(10)}
+    out = export_web.build_tracking(log, fetch=lambda syms: {s: hist for s in syms})
+    assert out["count"] == 1 and out["matured"] == 1 and out["summary"][0]["title"] == "趨勢偏強"
+    assert export_web.build_tracking([])["count"] == 0
+
+
+def test_lab_run_matches_shared_flow():
+    meta = json.loads(webapi.lab_meta())
+    assert [s["id"] for s in meta["strategies"]] == [s.id for s in strategies.STRATEGIES]
+    raw = json.dumps(fake_raw())
+    for sid in ("ma_cross", "bollinger", "buy_hold"):
+        d = json.loads(webapi.lab_run("2330", raw, json.dumps({"strategy": sid, "start": "1990-01-01"})))
+        assert len(d["dates"]) == len(d["equity"]) == len(d["bh_equity"]) == len(d["close"]) <= webapi.SERIES_POINTS
+        assert d["summary"]["end_value"] == pytest.approx(d["equity"][-1])
+        assert all(0 <= m["i"] < len(d["dates"]) for m in d["markers"]) and d["warnings"]
+    assert d["sens"] is None and d["random"] == {"ok": False}
+    with pytest.raises(ValueError, match="短天期"):
+        webapi.lab_run("2330", raw, json.dumps({"strategy": "ma_cross", "params": {"fast": 100, "slow": 50}}))
+
+
+def test_full_backup_works_everywhere():
+    state = paper.dump(paper.new_account(500_000, "2026-09-01T08:00"))
+    text = json.dumps({"type": "alphascope-backup", "holdings": [{"symbol": "2330", "shares": 1, "cost": None}],
+                       "paper": state, "settings": {"discount": 2.8, "scale": 125, "novice": False, "token": "x",
+                                                    "min_fee": 99999}})
+    d = json.loads(webapi.check_backup(text))
+    assert d["settings"] == {"discount": 2.8, "scale": 125, "novice": False}      # token 與超出範圍的值丟掉
+    assert paper.load(d["paper"])["cash0"] == 500_000 and d["holdings"][0]["symbol"] == "2330"
+    assert portfolio.load_holdings(text) == d["holdings"] and paper.load(text)["cash0"] == 500_000   # 桌面版匯入
+    for bad in ("{}", "[]", '{"type":"alphascope-backup","holdings":[{"symbol":"2330"}]}'):
+        with pytest.raises(ValueError):
+            webapi.check_backup(bad)
+
+
+def test_glossary_export_has_every_term():
+    g = export_web.build_glossary()
+    assert len(g["terms"]) == len(glossary.TERMS) and {t["cat"] for t in g["terms"]} <= set(g["cats"])
+    json.dumps(g, allow_nan=False)

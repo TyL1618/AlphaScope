@@ -13,14 +13,19 @@ import math
 import os
 import sys
 import tempfile
+from dataclasses import asdict
+import urllib.error
+import urllib.request
 import zipfile
 from pathlib import Path
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from alphascope import daily, glossary                             # noqa: E402
-from alphascope.analysis import events, replay, screener           # noqa: E402
+from alphascope.analysis import digest, events, indicators as ind, replay, screener, tracking # noqa: E402
 from alphascope.data import exchange, sources                      # noqa: E402
 from alphascope.analysis import market as mk                       # noqa: E402
 from alphascope.data.service import GLOBAL_SYMBOLS, DataService, now_tpe  # noqa: E402
@@ -38,7 +43,7 @@ def clean(obj):
         return obj if math.isfinite(obj) else None
     if isinstance(obj, dict):
         return {k: clean(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
+    if isinstance(obj, (list, tuple)) or getattr(obj, "ndim", 0):
         return [clean(v) for v in obj]
     if hasattr(obj, "item"):          # numpy 純量
         return clean(obj.item())
@@ -64,8 +69,14 @@ def build_payload(service) -> dict:
         t = glossary.get(tid)
         if t:
             terms[tid] = {"name": t.name, "short": t.short, "analogy": t.analogy, "pitfall": t.pitfall}
+    taiex = None
+    tw = prices.get("^TWII")
+    if tw is not None and len(tw) > 200:                      # 市場頁的大盤走勢：近一年 + 200 日均線
+        taiex = {"dates": [str(d) for d in tw.dates[-250:]], "close": np.round(tw.close[-250:], 0),
+                 "ma200": np.round(ind.sma(tw.close, 200)[-250:], 0)}
     return clean({
         "version": APP_VERSION,
+        "taiex": taiex,
         "generated_at": now_tpe().isoformat(timespec="minutes"),
         "verdict": mk.premarket_verdict(quotes, fut),
         "regime": mk.regime(prices.get("^TWII")),
@@ -86,7 +97,52 @@ def build_picks(scan: dict) -> dict:
                             for k, (title, rule) in screener.LISTS.items()]})
 
 
-def build_events(today, exdiv: list[dict], holidays: list[dict], days: int = 45) -> dict:
+def previous_log(out: Path, site: str) -> list[dict]:
+    """上一次部署的名單紀錄。網站上沒有（404）就從空的開始；其他錯誤直接丟出去，讓這次部署失敗、保留舊版。"""
+    if not site:                                              # 本機執行：接續輸出資料夾裡的
+        p = out / "picks_log.json"
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+    req = urllib.request.Request(site.rstrip("/") + "/data/picks_log.json", headers={"Cache-Control": "no-cache"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as res:
+            return json.loads(res.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return []
+        raise
+
+
+def build_tracking(log: list[dict], fetch=daily.fetch_histories) -> dict:
+    syms = {r["symbol"]: sources.yahoo_symbol(r["symbol"], r["market"]) for r in log}
+    syms["^TWII"] = "^TWII"
+    hist = fetch(syms) if log else {}
+    rows = tracking.evaluate(log, hist, hist.get("^TWII"))
+    rows.sort(key=lambda r: r["data_date"], reverse=True)
+    return clean({"since": min((r["data_date"] for r in rows), default=""),
+                  "days": len({r["data_date"] for r in rows}), "count": len(rows),
+                  "matured": sum(r["r5"] is not None for r in rows),
+                  "summary": [{**s, "title": screener.LISTS[s["list"]][0]} for s in tracking.summarize(rows)],
+                  "rows": [{**r, "title": screener.LISTS[r["list"]][0]} for r in rows[:60]]})
+
+
+def build_glossary() -> dict:
+    return {"cats": glossary.CATS, "terms": [asdict(t) for t in glossary.TERMS]}
+
+
+def push_telegram(scan: dict, send=None) -> None:
+    """網站排程的推播（選用）：有在 GitHub 設定密鑰才會送，只含公開名單。"""
+    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    if not (token and chat):
+        return
+    from alphascope.data import telegram
+    try:
+        (send or telegram.send)(token, chat, digest.compose(scan))
+        print("Telegram 已推播")
+    except telegram.TelegramError as e:                      # 訊息不含 token
+        print("WARN telegram", e)
+
+
+def build_events(today, exdiv: list[dict], holidays: list[dict], days: int = 60) -> dict:
     items = events.build(today, days, exdiv, holidays)
     return clean({"days": days, "items": [{**e, "label": events.CATEGORIES[e["cat"]]} for e in items]})
 
@@ -103,9 +159,11 @@ def optional(out: Path, name: str, build) -> None:
 # 網頁版在瀏覽器裡跑的 Python 模組（只能依賴 numpy；tests/test_webapi.py 會驗證清單完整）
 BUNDLE = ["alphascope/__init__.py", "alphascope/glossary.py", "alphascope/webapi.py",
           "alphascope/analysis/__init__.py", "alphascope/analysis/analog.py", "alphascope/analysis/fundamentals.py",
-          "alphascope/analysis/indicators.py", "alphascope/analysis/insights.py",
+          "alphascope/analysis/indicators.py", "alphascope/analysis/insights.py", "alphascope/analysis/paper.py", "alphascope/analysis/digest.py", "alphascope/analysis/screener.py",
+          "alphascope/analysis/portfolio.py", "alphascope/analysis/reach.py", "alphascope/reach_table.json",
           "alphascope/backtest/__init__.py", "alphascope/backtest/costs.py", "alphascope/backtest/invest.py",
-          "alphascope/backtest/metrics.py",
+          "alphascope/backtest/metrics.py", "alphascope/backtest/engine.py", "alphascope/backtest/guards.py",
+          "alphascope/backtest/strategies.py", "alphascope/backtest/lab.py", "alphascope/backtest/blocks.py",
           "alphascope/data/__init__.py", "alphascope/data/adjust.py", "alphascope/data/prices.py"]
 
 
@@ -153,9 +211,23 @@ def main(argv: list[str]) -> int:
     p = write(payload, out)
     print(f"{p}  ({p.stat().st_size / 1024:.1f} KB)  {payload['generated_at']}")
     print(build_bundle(out))
+    write(build_glossary(), out, "glossary.json")
     optional(out, "symbols.json", lambda: build_symbols(sources.parse_stock_info(
         sources.finmind("TaiwanStockInfo", token=os.environ.get("FINMIND_TOKEN") or None))))
-    optional(out, "picks.json", lambda: build_picks(daily.run_scan()))
+    log = previous_log(out, os.environ.get("SITE_URL", ""))
+    scan = None
+    try:
+        scan = daily.run_scan()
+        fresh = scan.get("complete") and not any(r["data_date"] == scan["data_date"] for r in log)
+        log = tracking.append_log(log, scan)
+        if fresh:                                            # 每個資料日只推一次
+            push_telegram(scan)
+    except Exception as e:
+        print("WARN scan", type(e).__name__, e)
+    write(log, out, "picks_log.json")                        # 就算今天掃描失敗，舊紀錄也要帶到新版網站
+    if scan:
+        optional(out, "picks.json", lambda: build_picks(scan))
+    optional(out, "tracking.json", lambda: build_tracking(log))
     optional(out, "events.json",
              lambda: build_events(now_tpe().date(), exchange.ex_dividends(), exchange.holidays()))
     return 0

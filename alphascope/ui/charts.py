@@ -12,7 +12,7 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QPainter, QPen, QPicture, QBrush, QFont
-from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from alphascope.theme import Colors, Fonts, register_theme_callback
 
@@ -267,6 +267,19 @@ class _Crosshair:
             v.setPen(pen)
 
 
+def _chart_header(chart, lay):
+    """均線開關與游標數值分兩行：擠在同一行時，數值一長就把開關的字切掉。"""
+    chart.toggles = SeriesToggles(chart._toggle)
+    lay.addWidget(chart.toggles, 0, Qt.AlignmentFlag.AlignRight)
+    chart.readout = QLabel(" ")
+    chart.readout.setProperty("role", "secondary")
+    chart.readout.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)   # 太長就裁掉，不撐寬版面
+    f = chart.readout.font()
+    f.setFamily(Fonts.MONO)
+    chart.readout.setFont(f)
+    lay.addWidget(chart.readout)
+
+
 class PriceChart(QWidget):
     """K 線 + 均線 + 成交量（上下兩張圖 X 連動）。滑鼠移動顯示當天數值；滾輪縮放、拖曳平移。"""
     CANDLE_MAX_VISIBLE = 420        # 畫面上超過這麼多根就改畫收盤折線（K 棒太密看不清楚）
@@ -276,16 +289,7 @@ class PriceChart(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
-        top = QHBoxLayout()
-        self.readout = QLabel(" ")
-        self.readout.setProperty("role", "secondary")
-        f = self.readout.font()
-        f.setFamily(Fonts.MONO)
-        self.readout.setFont(f)
-        top.addWidget(self.readout, 1)
-        self.toggles = SeriesToggles(self._toggle)
-        top.addWidget(self.toggles)
-        lay.addLayout(top)
+        _chart_header(self, lay)
 
         self.axis = DateAxis(orientation="bottom")
         self.pw = pg.PlotWidget(axisItems={"bottom": self.axis})
@@ -475,16 +479,7 @@ class LineChart(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
-        top = QHBoxLayout()
-        self.readout = QLabel(" ")
-        self.readout.setProperty("role", "secondary")
-        f = self.readout.font()
-        f.setFamily(Fonts.MONO)
-        self.readout.setFont(f)
-        top.addWidget(self.readout, 1)
-        self.toggles = SeriesToggles(self._toggle)
-        top.addWidget(self.toggles)
-        lay.addLayout(top)
+        _chart_header(self, lay)
         self.x_mode, self.y_mode = x_mode, y_mode
         axes = {}
         if x_mode == "dates":

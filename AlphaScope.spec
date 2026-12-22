@@ -13,7 +13,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('icon.ico', '.'), ('alphascope/picks_history.json', 'alphascope')],
+    datas=[('icon.ico', '.'), ('alphascope/picks_history.json', 'alphascope'), ('alphascope/reach_table.json', 'alphascope')],
     # pyqtgraph 內部大量 lazy import，PyInstaller 靜態分析抓不全
     hiddenimports=[
         'pyqtgraph',

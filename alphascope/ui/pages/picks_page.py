@@ -12,6 +12,7 @@ from alphascope.analysis import replay, screener, tracking
 from alphascope.data import sources
 from alphascope.data.service import now_tpe
 from alphascope.theme import Colors, change_color, register_themed
+from alphascope.ui import notify
 from alphascope.ui import widgets as W
 from alphascope.ui.pages.stock_page import cell, table
 from alphascope.ui.worker import run_async
@@ -52,6 +53,10 @@ class PickRow(QFrame):
         btn = QPushButton("看分析 →")
         btn.setProperty("cls", "ghost")
         btn.clicked.connect(lambda: go("stock", symbol=pick["id"]))
+        sim = QPushButton("模擬買進 →")
+        sim.setProperty("cls", "ghost")
+        sim.clicked.connect(lambda: go("paper", symbol=pick["id"]))
+        row.addWidget(sim)
         row.addWidget(btn)
         lay.addLayout(row)
 
@@ -239,6 +244,7 @@ class PicksPage(QWidget):
         self.ctx.service.store.set_cache(CACHE_KEY, scan)
         added = self.ctx.userdata.record_scan(scan)
         self.render(scan)
+        notify.auto_send(self, self.ctx, scan)
         self.ctx.status(f"每日掃描完成（{scan['analysed']} 檔）" + (f"，已記錄 {added} 筆供追蹤" if added else ""), 8000)
 
     def _fail(self, msg):

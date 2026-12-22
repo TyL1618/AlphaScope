@@ -6,12 +6,14 @@ import subprocess
 import sys
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import (QButtonGroup, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLineEdit, QPushButton,
+from PyQt6.QtWidgets import (QButtonGroup, QCheckBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLineEdit, QPushButton,
                              QRadioButton, QVBoxLayout, QWidget, QMessageBox)
 
 import settings as app_settings
+from alphascope.data import telegram
 from alphascope.theme import theme_manager
-from alphascope.ui import widgets as W
+from alphascope.ui import notify, widgets as W
+from alphascope.ui.worker import run_async
 
 
 class SettingsPage(QWidget):
@@ -19,7 +21,7 @@ class SettingsPage(QWidget):
         super().__init__()
         self.ctx = ctx
         self._syncing = False
-        self.setMinimumSize(940, 600)
+        self.setMinimumWidth(940)               # 高度交給內容決定，超過就捲動（固定最小高度會把欄位壓扁）
         lay = QVBoxLayout(self)
         lay.setContentsMargins(22, 16, 22, 16)
         lay.setSpacing(12)
@@ -31,7 +33,7 @@ class SettingsPage(QWidget):
         col2.setSpacing(12)
         row.addLayout(col1, 1)
         row.addLayout(col2, 1)
-        lay.addLayout(row)
+        lay.addLayout(row, 1)                   # 多的高度給兩欄（各欄自己靠上），不要另外放在頁尾
 
         # 外觀
         look = W.Card("外觀")
@@ -127,6 +129,45 @@ class SettingsPage(QWidget):
             "muted", wrap=True))
         col2.addWidget(data)
 
+        push = W.Card("Telegram 推播")
+        f4 = QFormLayout()
+        f4.setSpacing(10)
+        self.tg_token = QLineEdit()
+        self.tg_token.setEchoMode(QLineEdit.EchoMode.Password)
+        self.tg_token.setPlaceholderText("Bot token（跟 @BotFather 建立機器人取得）")
+        self.tg_token.editingFinished.connect(lambda: self._set("telegram_token", self.tg_token.text().strip()))
+        f4.addRow("Bot token", self.tg_token)
+        chat_row = QHBoxLayout()
+        self.tg_chat = QLineEdit()
+        self.tg_chat.editingFinished.connect(lambda: self._set("telegram_chat", self.tg_chat.text().strip()))
+        chat_row.addWidget(self.tg_chat, 1)
+        find = QPushButton("幫我找")
+        find.setProperty("cls", "ghost")
+        find.clicked.connect(self._tg_find)
+        chat_row.addWidget(find)
+        f4.addRow("chat id", chat_row)
+        for box in (self.tg_token, self.tg_chat):          # 欄內有換行說明文字時，版面估高不準會把輸入框壓扁
+            box.setMinimumHeight(self.token.sizeHint().height())
+        push.add(f4)
+        self.tg_auto = QCheckBox("收盤後自動推播名單（程式要開著）")
+        self.tg_auto.toggled.connect(lambda on: self._set("telegram_auto", on))
+        push.add(self.tg_auto)
+        self.tg_hold = QCheckBox("附上我的持股提醒")
+        self.tg_hold.toggled.connect(lambda on: self._set("telegram_portfolio", on))
+        push.add(self.tg_hold)
+        tg_btns = QHBoxLayout()
+        for text, slot in (("傳測試訊息", self._tg_test), ("現在推播今天的名單", self._tg_now)):
+            b = QPushButton(text)
+            b.setProperty("cls", "ghost")
+            b.clicked.connect(slot)
+            tg_btns.addWidget(b)
+        tg_btns.addStretch(1)
+        push.add(tg_btns)
+        self.tg_msg = W.label("步驟：Telegram 找 @BotFather → /newbot → 複製 token 貼上 → 對你的新機器人傳任意訊息 → 按「幫我找」。",
+                              "muted", wrap=True)
+        push.add(self.tg_msg)
+        col2.addWidget(push)
+
         folder = W.Card("資料夾")
         from app_paths import data_dir, user_data_dir
         self.dir_label = W.label(f"設定檔：{user_data_dir()}\n資料庫：{data_dir() / 'alphascope.db'}",
@@ -155,7 +196,6 @@ class SettingsPage(QWidget):
         about.add(W.label("使用的開源元件：PyQt6（GPL v3）、pyqtgraph（MIT）、NumPy（BSD）。", "muted", wrap=True))
         col2.addWidget(about)
         col2.addStretch(1)
-        lay.addStretch(1)
         self.sync_from_cfg()
 
     def sync_from_cfg(self):
@@ -174,6 +214,10 @@ class SettingsPage(QWidget):
             self.odd_min.setValue(float(cfg.get("odd_min_fee", 1)))
             self.slip.setValue(float(cfg.get("slippage", 0.0005)) * 100)
             self.token.setText(str(cfg.get("finmind_token", "")))
+            self.tg_token.setText(str(cfg.get("telegram_token", "")))
+            self.tg_chat.setText(str(cfg.get("telegram_chat", "")))
+            self.tg_auto.setChecked(bool(cfg.get("telegram_auto")))
+            self.tg_hold.setChecked(bool(cfg.get("telegram_portfolio")))
         finally:
             self._syncing = False
 
@@ -182,6 +226,39 @@ class SettingsPage(QWidget):
             return
         self.ctx.cfg[key] = value
         self.ctx.save()
+
+    # ───── Telegram ─────
+    def _tg_run(self, work, done):
+        self.tg_msg.setText("連線中…")
+        run_async(self, work, on_done=done, on_error=lambda m: self.tg_msg.setText(m.splitlines()[0]), key="tg")
+
+    def _tg_find(self):
+        token = self.tg_token.text().strip()
+
+        def done(chats):
+            if not chats:
+                self.tg_msg.setText("找不到。請先在 Telegram 對你的機器人傳一則訊息，再按一次。")
+                return
+            chat_id, name = chats[-1]
+            self.tg_chat.setText(chat_id)
+            self._set("telegram_chat", chat_id)
+            self.tg_msg.setText(f"找到了：{name}（{chat_id}）" + ("。還有其他對象，已填最新的一個。" if len(chats) > 1 else ""))
+
+        self._tg_run(lambda: telegram.find_chats(token), done)
+
+    def _tg_test(self):
+        token, chat = self.tg_token.text().strip(), self.tg_chat.text().strip()
+        self._tg_run(lambda: telegram.send(token, chat, "AlphaScope 測試訊息：推播設定成功。"),
+                     lambda _: self.tg_msg.setText("已送出，看一下 Telegram。"))
+
+    def _tg_now(self):
+        scan = self.ctx.win.pages["picks"].scan
+        if not scan:
+            self.tg_msg.setText("還沒有名單。先到「每日推薦」掃描一次。")
+            return
+        self.tg_msg.setText("傳送中…")
+        notify.send_digest(self, self.ctx, scan, on_done=lambda: self.tg_msg.setText("已送出，看一下 Telegram。"),
+                           on_error=lambda m: self.tg_msg.setText(m.splitlines()[0]))
 
     def _theme_clicked(self, b):
         want = b.property("key")

@@ -119,6 +119,14 @@ function lineChart(opts) {
     });
     g.setLineDash([]); g.lineWidth = 1;
 
+    (opts.markers || []).forEach((m) => {                  // 買賣點：買 = 線下方的紅三角、賣 = 線上方的綠三角
+      const v = opts.series[0].y[m.i];
+      if (!isNum(v)) return;
+      const up = m.type === "buy", y = Y(v) + (up ? 6 : -6), d = up ? 7 : -7;
+      g.fillStyle = css(up ? "--up" : "--down");
+      g.beginPath(); g.moveTo(X(m.i), y); g.lineTo(X(m.i) - 5, y + d); g.lineTo(X(m.i) + 5, y + d); g.fill();
+    });
+
     const i = cursor >= 0 && cursor < n ? cursor : n - 1;
     if (cursor >= 0) {
       g.strokeStyle = css("--muted");

@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import json
+
 import numpy as np
 
 from alphascope.analysis import indicators as ind
@@ -117,4 +119,25 @@ def warnings(a: dict) -> list[dict]:
         out.append({"level": "bad", "term": "drawdown", "title": "歷史上曾經大幅回落",
                     "text": f"照現在的配置回看（{a['since'][:7]} 起），最深曾從高點跌 {-a['max_dd']:.0%}，"
                             f"以目前市值約是 {-a['max_dd'] * a['total']:,.0f} 元。"})
+    return out
+
+
+# ───────────── 備份檔（桌面版與網頁版通用） ─────────────
+def dump_holdings(holdings: list[dict]) -> str:
+    rows = [{"symbol": h["symbol"], "shares": h["shares"], "cost": h.get("cost")} for h in holdings]
+    return json.dumps({"type": "alphascope-holdings", "holdings": rows}, ensure_ascii=False)
+
+
+def load_holdings(text: str) -> list[dict]:
+    try:
+        data = json.loads(text)
+        assert data["type"] in ("alphascope-holdings", "alphascope-backup")   # 網頁版的全部備份也能匯入
+        out = []
+        for h in data["holdings"]:
+            symbol, shares = str(h["symbol"]).strip().upper(), float(h["shares"])
+            cost = None if h.get("cost") in (None, "") else float(h["cost"])
+            assert symbol.isalnum() and 0 < shares < 1e9 and (cost is None or 0 <= cost < 1e6)
+            out.append({"symbol": symbol, "shares": shares, "cost": cost or None})
+    except (ValueError, KeyError, TypeError, AssertionError) as e:
+        raise ValueError("這不是持股備份檔，或內容已損壞") from e
     return out

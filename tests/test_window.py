@@ -32,7 +32,7 @@ def win(qapp, monkeypatch, tmp_path):
 def test_main_window_builds(win):
     assert APP_VERSION in win.windowTitle()
     assert not win.windowIcon().isNull(), "視窗左上角圖示沒載入（icon.ico 缺或 resource_path 錯）"
-    assert set(win.pages) == {"market", "picks", "stock", "portfolio", "calc", "lab", "events", "glossary", "settings"}
+    assert set(win.pages) == {"market", "picks", "stock", "portfolio", "paper", "calc", "lab", "events", "glossary", "settings"}
 
 
 def test_window_is_16_9_and_has_minimum(win):
@@ -60,3 +60,34 @@ def test_main_sets_launch_count(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "user_data_dir", lambda: tmp_path)
     cfg = settings.load_settings()
     assert cfg["launch_count"] == 0 and cfg["theme"] == "dark"
+
+
+def test_block_strategy_in_lab(win, monkeypatch):
+    from alphascope.backtest import blocks
+    from alphascope.ui.block_dialog import BLANK, BlockDialog
+    lab_page = win.pages["lab"]
+    dlg = BlockDialog(lab_page, BLANK)
+    dlg._done(True)
+    assert dlg.result_spec["entry"] and dlg.save
+    lab_page.strat.setCurrentIndex(lab_page.strat.findData("preset:0"))
+    lab_page._picked()
+    assert lab_page._current().name == blocks.PRESETS[0]["name"] and lab_page._params() == {}
+
+    def fake_exec(self):                       # 不跳出視窗，直接當作按了「儲存並套用」
+        self._done(True)
+        return True
+
+    monkeypatch.setattr(BlockDialog, "exec", fake_exec)
+    lab_page.strat.setCurrentIndex(lab_page.strat.findData("new"))
+    lab_page._picked()
+    assert lab_page.strat.currentData().startswith("saved:") and lab_page._current().id == "blocks"
+    assert [s["name"] for s in lab_page._saved()] == ["我的積木策略"]
+
+
+def test_restored_window_stays_on_screen(win):
+    from PyQt6.QtGui import QGuiApplication
+    area = QGuiApplication.primaryScreen().availableGeometry()
+    win.setMinimumSize(320, 180)
+    win.cfg["window"] = [area.left(), area.bottom() - 100, 640, 360]      # 存的位置太靠下
+    win._restore_geometry()
+    assert win.y() + win.height() <= area.bottom() + 1 and win.x() >= area.left()

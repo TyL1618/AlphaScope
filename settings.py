@@ -17,6 +17,11 @@ DEFAULTS = {
     "odd_min_fee": 1,           # 零股最低手續費
     "slippage": 0.0005,         # 滑價
     "finmind_token": "",        # FinMind API token（選填，提高免費額度）
+    "telegram_token": "",       # Telegram Bot token（選填，推播用）
+    "telegram_chat": "",        # 推播對象的 chat id
+    "telegram_auto": False,     # 收盤定案後自動推一次名單
+    "telegram_portfolio": False,  # 推播附上持股提醒
+    "telegram_last": "",        # 最後一次自動推播的資料日
     "last_symbol": "0050",
     "window": None,             # [x, y, w, h]
     "launch_count": 0,

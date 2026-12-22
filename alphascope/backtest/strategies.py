@@ -12,7 +12,7 @@ from typing import Callable
 import numpy as np
 
 from alphascope.analysis import indicators as ind
-from alphascope.data.store import PriceData
+from alphascope.data.prices import PriceData
 
 
 @dataclass

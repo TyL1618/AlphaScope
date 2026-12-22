@@ -11,7 +11,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0 auto; max-width: 720px; background: var(--base); color: var(--text);
-  font: 16px/1.55 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  font: 1rem/1.55 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
   padding: env(safe-area-inset-top) max(14px, env(safe-area-inset-right))
            calc(24px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
 }
@@ -31,7 +31,7 @@ button {
 .muted { color: var(--muted); font-size: .85rem; }
 .explain { border-left: 3px solid var(--accent); padding-left: 10px; color: var(--sub); }
 .up { color: var(--up); } .down { color: var(--down); } .neutral { color: var(--flat); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.375rem), 1fr)); gap: 10px; }
 .grid .card { margin: 0; padding: 10px 12px; }
 .num { font-variant-numeric: tabular-nums; }
 .help {
@@ -45,8 +45,8 @@ svg.spark { width: 100%; height: 34px; display: block; margin-top: 4px; }
 dialog { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 16px; width: min(92vw, 460px); }
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
 footer { margin-top: 24px; }
-nav { display: flex; gap: 6px; margin-top: 10px; }
-nav button { flex: 1; padding: 6px 4px; }
+nav { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+nav button { flex: 1 0 auto; padding: 6px 12px; white-space: nowrap; }
 nav button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .warn { color: #d99a00; font-size: .9rem; }
 .rank { opacity: .75; margin-top: 4px; }
@@ -80,7 +80,7 @@ button:disabled { opacity: .5; }
 .chips button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .right { text-align: right; }
 .price { font-size: 1.7rem; font-weight: 700; }
-.tiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); margin: 10px 0; }
+.tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.75rem), 1fr)); margin: 10px 0; }
 .tiles .big { font-size: 1.15rem; }
 .legend { display: flex; flex-wrap: wrap; gap: 10px; }
 .legend i { display: inline-block; width: 12px; height: 3px; margin-right: 4px; vertical-align: middle; }
@@ -91,13 +91,32 @@ table { border-collapse: collapse; width: 100%; font-size: .88rem; }
 th, td { padding: 5px 6px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
 th:first-child, td:first-child { text-align: left; }
 th { color: var(--muted); font-weight: 400; }
-#calcForm label { display: grid; grid-template-columns: 10em 1fr; align-items: center; gap: 8px; margin: 8px 0; }
-#calcForm label > span { color: var(--sub); font-size: .9rem; }
+#calcForm label, .form label, label.field { display: grid; grid-template-columns: 10em 1fr; align-items: center; gap: 8px; margin: 8px 0; }
+#calcForm label > span, .form label > span, label.field > span { color: var(--sub); font-size: .9rem; }
+textarea {
+  font: inherit; color: var(--text); background: var(--base); border: 1px solid var(--border);
+  border-radius: 10px; padding: 8px 10px; width: 100%; resize: vertical;
+}
+.review summary { font-size: .9rem; }
+.heat td { text-align: center; padding: 6px 4px; font-size: .8rem; min-width: 34px; }
+.heat td.current { outline: 2px solid var(--text); outline-offset: -2px; font-weight: 700; }
+:root[data-novice="off"] .explain:not(.keep) { display: none; }
+.wide-input { width: 100%; }
+.cond { border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; margin: 8px 0; }
+.condhead { display: flex; gap: 8px; align-items: center; }
+.condhead select { flex: 1; min-width: 0; }
+.term { break-inside: avoid; border-bottom: 1px solid var(--border); padding: 6px 0; }
+.term summary { color: var(--text); }
+.term .links { margin-top: 6px; }
+.good { color: var(--down); } .down-strong { color: var(--up); }
 
 /* 電腦 / 平板橫向：同一個網址，改成多欄 */
 @media (min-width: 900px) {
   body { max-width: 1240px; }
-  nav { max-width: 520px; }
+  nav { flex-wrap: wrap; }
+  nav button { flex: 0 0 auto; min-width: 84px; }
+  #paper:not([hidden]) { display: grid; grid-template-columns: minmax(0, 23.75rem) minmax(0, 1fr); column-gap: 16px; align-items: start; }
+  #paper > p, #paperTop { grid-column: 1 / -1; }
   #app:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: stretch; }
   #app > .card { margin: 0; }
   #app > h2, #app > .grid { grid-column: 1 / -1; }
@@ -105,6 +124,12 @@ th { color: var(--muted); font-weight: 400; }
   #picks:not([hidden]) { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: start; }
   #picks > p, #picks > details { grid-column: 1 / -1; margin: 0; }
   #picks > .card { margin: 0; }
+  #portfolio:not([hidden]) { display: grid; grid-template-columns: minmax(0, 23.75rem) minmax(0, 1fr); column-gap: 16px; align-items: start; }
+  #portfolio > p { grid-column: 1 / -1; }
+  #lab:not([hidden]) { display: grid; grid-template-columns: minmax(0, 22.5rem) minmax(0, 1fr); column-gap: 16px; align-items: start; }
+  #lab > p { grid-column: 1 / -1; }
+  #app > .wide { grid-column: 1 / -1; }
+  #glossaryList { columns: 2; column-gap: 16px; }
   #events .list { columns: 2; column-gap: 32px; }
   #events .list > div { break-inside: avoid; }
   #stockBody { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
@@ -112,6 +137,6 @@ th { color: var(--muted); font-weight: 400; }
   #stockBody > .wide { grid-column: 1 / -1; }
   #stockBody > .tiles { grid-template-columns: repeat(6, 1fr); margin: 0; }
   .searchrow { max-width: 560px; }
-  #calc:not([hidden]) { display: grid; grid-template-columns: 350px minmax(0, 1fr); gap: 16px; align-items: start; }
+  #calc:not([hidden]) { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: 16px; align-items: start; }
   #calcBody > .card:first-child, #calcForm { margin-top: 12px; }
 }

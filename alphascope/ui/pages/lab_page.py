@@ -1,18 +1,20 @@
 """策略實驗室：選模板 -> 自動長出參數欄位 -> 回測 -> 防呆警報（隨機對照、樣本外、參數熱圖）。"""
 from __future__ import annotations
 
-import numpy as np
+import copy
+import json
+
 from PyQt6.QtCore import QDate, Qt
 from PyQt6.QtWidgets import (QComboBox, QDateEdit, QDoubleSpinBox, QFormLayout, QHBoxLayout, QPushButton,
                              QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
-from alphascope.backtest import engine, guards, metrics, strategies
+from alphascope.backtest import blocks, guards, lab, strategies
 from alphascope.theme import Colors, change_color, register_theme_callback
 from alphascope.ui import widgets as W
+from alphascope.ui.block_dialog import BLANK, BlockDialog
 from alphascope.ui.charts import HeatmapChart, HistChart, LineChart, PriceChart
 from alphascope.ui.pages.stock_page import cell, table
 from alphascope.ui.worker import run_async
-from alphascope.analysis import indicators as ind
 
 
 class WarningCard(W.Card):
@@ -72,10 +74,11 @@ class LabPage(QWidget):
         self.sym = W.SymbolSearch("代號或名稱，例如 0050")
         self.sym.setText("0050")
         f.addRow("標的", self.sym)
+        self.draft = None                      # 目前的積木策略 spec（None = 內建策略）
+        self._last_key = strategies.STRATEGIES[0].id
         self.strat = QComboBox()
-        for s in strategies.STRATEGIES:
-            self.strat.addItem(s.name, s.id)
-        self.strat.currentIndexChanged.connect(self._strategy_changed)
+        self._fill_strategies(self._last_key)
+        self.strat.activated.connect(self._picked)
         f.addRow("策略", self.strat)
         self.start = QDateEdit()
         self.start.setCalendarPopup(True)
@@ -102,7 +105,7 @@ class LabPage(QWidget):
         row = QHBoxLayout()
         self.reset_btn = QPushButton("恢復預設")
         self.reset_btn.setProperty("cls", "ghost")
-        self.reset_btn.clicked.connect(self._strategy_changed)
+        self.reset_btn.clicked.connect(lambda: self._picked())
         self.run_btn = QPushButton("開始回測")
         self.run_btn.setProperty("cls", "primary")
         self.run_btn.clicked.connect(self.run)
@@ -196,9 +199,64 @@ class LabPage(QWidget):
         v.addWidget(self.trade_table, 2)
         return w
 
+    # ───── 策略選單與積木策略 ─────
+    def _saved(self) -> list[dict]:
+        try:
+            return [blocks.clean(s) for s in json.loads(self.ctx.userdata.doc("blocks") or "[]")]
+        except (ValueError, TypeError):
+            return []
+
+    def _fill_strategies(self, key: str):
+        self.strat.blockSignals(True)
+        self.strat.clear()
+        for s in strategies.STRATEGIES:
+            self.strat.addItem(s.name, s.id)
+        self.strat.insertSeparator(self.strat.count())
+        for i, s in enumerate(self._saved()):
+            self.strat.addItem("積木：" + s["name"], f"saved:{i}")
+        for i, s in enumerate(blocks.PRESETS):
+            self.strat.addItem("積木範例：" + s["name"], f"preset:{i}")
+        self.strat.addItem("＋ 自己組一個積木策略", "new")
+        self.strat.setCurrentIndex(max(0, self.strat.findData(key)))
+        self.strat.blockSignals(False)
+
+    def _picked(self, *_):
+        key = self.strat.currentData()
+        kind, _sep, n = key.partition(":")
+        if kind == "new":
+            if not self._edit(copy.deepcopy(BLANK)):
+                self.strat.setCurrentIndex(self.strat.findData(self._last_key))
+            return
+        saved = self._saved()
+        self.draft = saved[int(n)] if kind == "saved" else copy.deepcopy(blocks.PRESETS[int(n)]) if kind == "preset" else None
+        self._last_key = key
+        self._strategy_changed()
+
+    def _edit(self, spec: dict | None = None) -> bool:
+        key = self.strat.currentData()
+        dlg = BlockDialog(self, spec or self.draft, can_delete=key.startswith("saved:"))
+        if not dlg.exec():
+            return False
+        saved = self._saved()
+        if dlg.deleted:
+            saved.pop(int(key.split(":")[1]))
+            self.ctx.userdata.set_doc("blocks", json.dumps(saved, ensure_ascii=False))
+            self.draft, self._last_key = None, "ma_cross"
+        else:
+            self.draft = dlg.result_spec
+            if dlg.save:
+                saved = [s for s in saved if s["name"] != self.draft["name"]] + [self.draft]     # 同名就覆蓋
+                self.ctx.userdata.set_doc("blocks", json.dumps(saved, ensure_ascii=False))
+                self._last_key = f"saved:{len(saved) - 1}"
+            else:
+                self._last_key = key
+        self._fill_strategies(self._last_key)
+        self._strategy_changed()
+        return True
+
     # ───── 參數欄位 ─────
     def _current(self) -> strategies.Strategy:
-        return strategies.BY_ID[self.strat.currentData()]
+        return blocks.make(self.draft) if self.draft else strategies.BY_ID[self._last_key]
 
     def _strategy_changed(self, *_):
         st = self._current()
@@ -208,12 +266,17 @@ class LabPage(QWidget):
             f"<b>{st.one_liner}</b><br>{st.logic}<br>"
             f"<span style='color:{Colors.SUCCESS}'>適合：</span>{st.good_for}<br>"
             f"<span style='color:{Colors.WARNING}'>弱點：</span>{st.weakness}<br>"
-            + "看懂：" + "、".join(W.term_link(t) for t in st.terms))
+            + ("看懂：" + "、".join(W.term_link(t) for t in st.terms) if st.terms else ""))
         try:
             self.desc.linkActivated.disconnect()
         except TypeError:
             pass
         self.desc.linkActivated.connect(W._open_term_link)
+        if self.draft:                                      # 積木策略的數字在編輯視窗裡改
+            edit = QPushButton("編輯條件…")
+            edit.clicked.connect(lambda: self._edit())
+            self.param_form.addRow(edit)
+            return
         if not st.params:
             self.param_form.addRow(W.label("這個策略沒有參數。", "muted"))
         for p in st.params:
@@ -266,28 +329,8 @@ class LabPage(QWidget):
         self.ctx.status(f"回測 {info['name']}「{st.name}」中…（含隨機對照、樣本外與參數熱圖）")
 
         def work():
-            pd = self.ctx.service.get_prices(info["yahoo"])
-            full = st.defaults() | params
-            warm = st.warmup(full)
-            s_req = int(np.searchsorted(pd.dates.astype(str), start_date))
-            pre = max(0, s_req - warm)                    # 往前多留 warmup 天讓指標算好
-            sub = pd.slice(pre)
-            s0 = min(len(sub) - 1, max(warm, s_req - pre))
-            if len(sub) - s0 < 120:
-                raise ValueError("開始日期之後的資料不到半年，請把開始日期往前調")
-            pos = st.signal(sub, params)
-            r = engine.run(sub, pos, capital, costs, kind, start=s0)
-            sm = metrics.summarize(sub.dates[s0:], r["equity"][s0:], r["trades"], r["exposure"])
-            bh = engine.run(sub, np.ones(len(sub)), capital, costs, kind, start=s0)
-            bh_sm = metrics.summarize(sub.dates[s0:], bh["equity"][s0:], bh["trades"], bh["exposure"])
-            rate = costs.round_trip_rate(kind)
-            rnd = guards.random_baseline(sub, pos, rate, s0) if st.id != "buy_hold" else {"ok": False}
-            oos = guards.out_of_sample(sub, st, params, rate)
-            sens = None
-            if len(st.params) >= 2:
-                sens = guards.sensitivity(sub, st, params, rate, st.params[0].key, st.params[1].key)
-            warns = guards.review(sm, bh_sm, rnd, oos, sens)
-            return sub, s0, st, params, r, sm, bh, bh_sm, rnd, oos, sens, warns
+            prices = self.ctx.service.get_prices(info["yahoo"])
+            return lab.run(prices, st, params, start_date, capital, costs, kind)
 
         run_async(self, work, on_done=self._show, on_error=self._fail)
 
@@ -297,7 +340,8 @@ class LabPage(QWidget):
         self.r_text.setText("回測失敗：" + msg.splitlines()[0])
 
     def _show(self, res):
-        sub, s0, st, params, r, sm, bh, bh_sm, rnd, oos, sens, warns = res
+        sub, s0, st, params, r, sm, bh, bh_sm, rnd, oos, sens, warns = (res[k] for k in (
+            "sub", "s0", "strat", "params", "result", "summary", "bh", "bh_summary", "random", "oos", "sens", "warnings"))
         self.run_btn.setEnabled(True)
         name = self.info["name"]
         t = self.r_tiles
@@ -354,17 +398,8 @@ class LabPage(QWidget):
             self.heat.set_data(None)
             self.heat_note.setText("這個策略參數少於兩個，沒有熱圖。可以手動改參數重跑，看結果變化大不大。")
         # 買賣點
-        c = sub.close
-        overlays = []
-        if st.id in ("ma_cross",):
-            overlays = [(f"MA{int(params['fast'])}", ind.sma(c, int(params["fast"])), "LINE0", True),
-                        (f"MA{int(params['slow'])}", ind.sma(c, int(params["slow"])), "LINE1", True)]
-        elif st.id == "trend":
-            overlays = [(f"MA{int(params['n'])}", ind.sma(c, int(params["n"])), "LINE1", True)]
-        elif st.id == "bollinger":
-            mid, up, dn = ind.bollinger(c, int(params["n"]), params["k"])
-            overlays = [("中軌", mid, "LINE1", True), ("上軌", up, "LINE3", True), ("下軌", dn, "LINE3", True)]
-        self.t_chart.set_data(sub, overlays, show_last=len(sub) - s0)
+        self.t_chart.set_data(sub, [(n, y, c, True) for n, y, c in lab.overlays(st, params, sub.close)],
+                              show_last=len(sub) - s0)
         trades = list(r["trades"]) + ([r["open_trade"]] if r.get("open_trade") else [])
         self.t_chart.add_markers(trades)
         self.trade_table.setRowCount(0)

@@ -6,7 +6,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (QAbstractItemView, QButtonGroup, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
                              QPushButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
-from alphascope.analysis import analog, fundamentals as fd, indicators as ind, insights
+from alphascope.analysis import analog, fundamentals as fd, indicators as ind, insights, reach
 from alphascope.data.service import is_trading_hours, now_tpe
 from alphascope.theme import Colors, change_color, register_theme_callback
 from alphascope.ui import widgets as W
@@ -114,6 +114,11 @@ class StockPage(QWidget):
         self.to_lab = QPushButton("用這支去回測 →")
         self.to_lab.setProperty("cls", "ghost")
         self.to_lab.clicked.connect(lambda: self.info and self.ctx.go("lab", symbol=self.info["id"]))
+        self.to_paper = QPushButton("模擬買進 →")
+        self.to_paper.setProperty("cls", "ghost")
+        self.to_paper.clicked.connect(
+            lambda: self.info and self.info["kind"] != "index" and self.ctx.go("paper", symbol=self.info["id"]))
+        rng.addWidget(self.to_paper)
         rng.addWidget(self.to_calc)
         rng.addWidget(self.to_lab)
         chart_card.add(rng)
@@ -130,12 +135,71 @@ class StockPage(QWidget):
         self.health_grid.setContentsMargins(10, 10, 10, 10)
         self.health_grid.setSpacing(10)
         self.tabs.addTab(self.tab_health, "白話體檢")
+        self.tabs.addTab(self._build_reach_tab(), "價位機率")
         self.tabs.addTab(self._build_analog_tab(), "相似歷史情境")
         self.tabs.addTab(self._build_fund_tab(), "基本面與籌碼")
         self.tabs.addTab(self._build_div_tab(), "配息與事件")
         lay.addWidget(self.tabs, 4)
 
     # ───── 分頁內容 ─────
+    def _build_reach_tab(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setContentsMargins(12, 10, 12, 10)
+        v.setSpacing(8)
+        row = QHBoxLayout()
+        row.addWidget(W.label("買進後多久內：", "muted"))
+        self.reach_group = QButtonGroup(self)
+        for k, txt in reach.HORIZONS.items():
+            b = QPushButton(txt)
+            b.setProperty("cls", "chip")
+            b.setCheckable(True)
+            b.setChecked(k == 15)
+            b.clicked.connect(lambda _=False: self._show_reach())
+            self.reach_group.addButton(b, k)
+            row.addWidget(b)
+        row.addStretch(1)
+        v.addLayout(row)
+        v.addWidget(W.label("「碰到機率」＝期間內曾經到過這個價。「賣了賺錢 / 平均」＝一到這個價就賣（沒到就期滿賣），賺錢的比例與平均報酬。",
+                            "muted", wrap=True))
+        tables = QHBoxLayout()
+        self.up_table = table(["漲到", "價位", "碰到機率", "賣了賺錢", "賣了平均"], 205)
+        self.down_table = table(["跌到", "價位", "碰到機率"], 205)
+        tables.addWidget(self.up_table, 5)
+        tables.addWidget(self.down_table, 3)
+        v.addLayout(tables)
+        self.reach_hold = W.label("", wrap=True)
+        v.addWidget(self.reach_hold)
+        self.reach_note = W.label("", "muted", wrap=True)
+        v.addWidget(self.reach_note)
+        v.addStretch(1)
+        self.reach_data = {"ok": False}
+        return w
+
+    def _show_reach(self):
+        d = self.reach_data
+        self.up_table.setRowCount(0)
+        self.down_table.setRowCount(0)
+        rows = {r["days"]: r for r in d.get("rows", [])}
+        r = rows.get(self.reach_group.checkedId())
+        if not r:
+            self.reach_hold.setText("這檔資料不足，無法統計。")
+            self.reach_note.setText("")
+            return
+        for t, items, sign in ((self.up_table, r["up"], 1), (self.down_table, r["down"], -1)):
+            for x in items:
+                i = t.rowCount()
+                t.insertRow(i)
+                t.setItem(i, 0, cell(f"{'+' if sign > 0 else '-'}{x['pct']:.0%}", change_color(sign), align_right=False))
+                t.setItem(i, 1, cell(f"{x['price']:,.2f}"))
+                t.setItem(i, 2, cell(f"{x['prob']:.0%}"))
+                if sign > 0:
+                    t.setItem(i, 3, cell(f"{x['win']:.0%}"))
+                    t.setItem(i, 4, cell(f"{x['mean']:+.1%}", change_color(x["mean"])))
+        self.reach_hold.setText(f"對照組「抱著不設目標，{r['label']}後賣」：賺錢比例 {r['hold']['win']:.0%}、"
+                                f"平均 {r['hold']['mean']:+.1%}。{r['verdict']}")
+        self.reach_note.setText(d["note"])
+
     def _build_analog_tab(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
@@ -303,6 +367,9 @@ class StockPage(QWidget):
             self.health_grid.addWidget(W.InsightCard(ins), i // 3, i % 3)
         for col in range(3):
             self.health_grid.setColumnStretch(col, 1)
+        # 價位機率
+        self.reach_data = reach.lookup(reach.load_table(), pd.close) if info["kind"] != "index" else {"ok": False}
+        self._show_reach()
         # 相似情境
         self._run_analog(self._current_h())
         # 配息
