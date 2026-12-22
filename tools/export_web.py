@@ -93,7 +93,9 @@ def build_picks(scan: dict) -> dict:
     return clean({"headline": replay.headline(history),
                   **{k: scan[k] for k in ("scanned_at", "session", "data_date", "analysed")},
                   "method": screener.method_steps(scan.get("market_total"), scan.get("universe", daily.UNIVERSE_SIZE)),
-                  "lists": [{"key": k, "title": title, "rule": rule, "items": scan["lists"].get(k, []),
+                  "lists": [{"key": k, "title": title, "items": scan["lists"].get(k, []),
+                             "rule": ("⚠ 這次抓不到月營收，以下沒有套用營收條件（舊規則）。" if k == "trend"
+                                      and scan.get("rules", {}).get(k) == "v1" else "") + rule,
                              "watch": screener.PLANS[k][0], "history": replay.summary(history, k)}
                             for k, (title, rule) in screener.LISTS.items()]})
 
@@ -122,8 +124,8 @@ def build_tracking(log: list[dict], fetch=daily.fetch_histories) -> dict:
     return clean({"since": min((r["data_date"] for r in rows), default=""),
                   "days": len({r["data_date"] for r in rows}), "count": len(rows),
                   "matured": sum(r["r5"] is not None for r in rows),
-                  "summary": [{**s, "title": screener.LISTS[s["list"]][0]} for s in tracking.summarize(rows)],
-                  "rows": [{**r, "title": screener.LISTS[r["list"]][0]} for r in rows[:60]]})
+                  "summary": [{**s, "title": screener.TITLES[s["list"]]} for s in tracking.summarize(rows)],
+                  "rows": [{**r, "title": screener.TITLES[r["list"]]} for r in rows[:60]]})
 
 
 def build_glossary() -> dict:

@@ -78,3 +78,113 @@ def test_every_list_has_a_plan():
     for key in screener.LISTS:
         p = screener.plan(key, f)
         assert p["watch"] and p["exit_price"] < f["close"] and "收盤跌破" in p["exit"]
+
+
+def test_experiment_helpers_do_not_peek_ahead():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import experiment_rules as ex
+    from alphascope.data import revenue as ex_rev
+
+    assert ex.filters  # 匯入得起來
+    ex = ex_rev
+    assert ex.usable_from(2024, 1) == "2024-02-12" and ex.usable_from(2024, 12) == "2025-01-12"
+    html = "<tr><td>2330</td><td>x</td><td>1</td><td>1</td><td>1</td><td>2.0</td><td>-7.86</td></tr><tr><td>合計</td></tr>"
+    assert ex.parse(html) == {"2330": -7.86}
+
+
+def test_tracking_log_records_rule_version(tmp_path):
+    import sqlite3
+
+    from alphascope.analysis import screener, tracking
+    from alphascope.data.userdata import UserData
+
+    scan = {"complete": True, "data_date": "2026-12-22",
+            "lists": {"trend": [{"id": "1101", "name": "a", "market": "twse", "close": 10.0, "reasons": []}]}}
+    old = {"data_date": "2026-12-21", "list": "trend", "symbol": "1102", "name": "b", "market": "twse", "price": 9.0}
+    assert [r["rules"] for r in tracking.append_log([old], scan)] == ["v1", "v1"]
+    db = tmp_path / "userdata.db"
+    with sqlite3.connect(db) as c:                       # 舊版資料庫沒有版本欄位
+        c.execute("CREATE TABLE picks (data_date TEXT, list TEXT, symbol TEXT, name TEXT, market TEXT, price REAL, "
+                  "reasons TEXT, PRIMARY KEY (data_date, list, symbol))")
+        c.execute("INSERT INTO picks VALUES ('2026-12-01','trend','1102','b','twse',9.0,'[]')")
+    c.close()
+    ud = UserData(db)
+    assert ud.record_scan(scan) == 1
+    assert [r["rules"] for r in ud.picks()] == ["v1", "v1"]
+
+
+def test_latest_revenue_month_waits_until_published():
+    from alphascope.data import revenue
+
+    seen = lambda y, m: {}
+    assert revenue.latest("2026-12-22", seen)[0] == "2026/11" and revenue.latest("2026-12-11", seen)[0] == "2026/10"
+    assert revenue.latest("2027-01-05", seen)[0] == "2026/11"
+    yoy = revenue.as_of([("2024-02-12", {"1101": 5.0}), ("2024-03-12", {"1101": -2.0})])
+    assert yoy("1101", "2024-02-11") is None and yoy("1101", "2024-03-01") == 5.0 and yoy("1101", "2024-03-12") == -2.0
+
+
+def test_trend_needs_revenue_growth_and_old_rule_is_kept_aside():
+    from alphascope.analysis import screener, tracking
+
+    assert screener.allowed("trend", 0.1) and not screener.allowed("trend", -1) and not screener.allowed("trend", None)
+    assert screener.allowed("breakout", None)
+    close = 100 * np.cumprod(np.tile([1.012, 0.996], 100))       # 穩定往上、RSI 不過熱
+    hist = {s: (close, np.full(200, 1e6)) for s in ("1101", "1102")}
+    stocks = [{"id": s, "name": s, "market": "twse"} for s in hist]
+    lists = screener.screen(stocks, hist, {}, {}, {}, revenue={"1101": 12.0, "1102": -3.0})
+    assert [p["id"] for p in lists["trend"]] == ["1101"] and len(lists[screener.OLD_TREND]) == 2
+    assert any("月營收" in r for r in lists["trend"][0]["reasons"])
+    plain = screener.screen(stocks, hist, {}, {}, {})             # 抓不到營收：照舊規則、沒有對照組
+    assert len(plain["trend"]) == 2 and screener.OLD_TREND not in plain
+
+    scan = {"complete": True, "data_date": "2026-12-23", "lists": lists, "rules": screener.RULES}
+    log = tracking.append_log([], scan)
+    assert {(r["list"], r["rules"]) for r in log} == {("trend", "v2"), ("trend_v1", "v1")}
+    old = {"data_date": "2026-12-22", "list": "trend", "symbol": "1101", "market": "twse", "rules": "v1"}
+    assert {r["list"] for r in tracking.evaluate(log + [old], {}, None)} == {"trend", "trend_v1"}
+    assert tracking.evaluate([old], {}, None)[0]["list"] == "trend_v1"
+    assert all(k in screener.TITLES for k in lists)
+
+
+def test_revenue_months_are_fetched_once(tmp_path):
+    import datetime as dt
+
+    from alphascope.data import revenue
+
+    calls = []
+    fetch = lambda y, m: calls.append((y, m)) or {"1101": float(m)}
+    for _ in range(2):
+        out = revenue.series(dt.date(2024, 1, 1), dt.date(2024, 4, 20), cache=tmp_path, fetch=fetch)
+    assert calls == [(2024, 1), (2024, 2), (2024, 3)] and [d for d, _ in out] == ["2024-02-12", "2024-03-12", "2024-04-12"]
+
+
+def test_full_scan_applies_revenue_and_survives_its_failure(monkeypatch):
+    from alphascope import daily
+    from alphascope.data import exchange, revenue
+    from alphascope.data.net import NetError
+
+    close = 100 * np.cumprod(np.tile([1.012, 0.996], 100))
+    days = [str(d) for d in np.arange(np.datetime64("2026-06-05"), np.datetime64("2026-12-22"))][-200:]
+    hist = {"dates": days, "open": close, "close": close, "volume": np.full(200, 1e6)}
+    rows = [{"id": s, "name": s, "market": "twse", "close": 100.0, "value": 2e8} for s in ("1101", "1102")]
+    monkeypatch.setattr(exchange, "market_snapshot", lambda: rows)
+    monkeypatch.setattr(daily, "fetch_histories", lambda syms: {s: hist for s in syms})
+    for name in ("institutional_twse", "institutional_tpex", "valuations"):
+        monkeypatch.setattr(exchange, name, lambda *a: {})
+
+    monkeypatch.setattr(revenue, "latest", lambda day: ("2026/11", {"1101": 8.0, "1102": -8.0}))
+    scan = daily.run_scan()
+    assert scan["rules"]["trend"] == "v2" and scan["revenue_month"] == "2026/11"
+    assert [p["id"] for p in scan["lists"]["trend"]] == ["1101"] and len(scan["lists"]["trend_v1"]) == 2
+    assert not daily.needs_rescan(scan, daily.dt.datetime.fromisoformat(scan["scanned_at"]))
+
+    def broken(day):
+        raise NetError("連線失敗")
+
+    monkeypatch.setattr(revenue, "latest", broken)
+    scan = daily.run_scan()
+    assert scan["rules"]["trend"] == "v1" and len(scan["lists"]["trend"]) == 2 and "trend_v1" not in scan["lists"]
+    assert "連線失敗" in scan["errors"]
+    assert daily.needs_rescan({k: v for k, v in scan.items() if k != "rules"})

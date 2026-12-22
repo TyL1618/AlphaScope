@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 from alphascope import daily                                  # noqa: E402
 from alphascope.analysis import reach, replay, screener       # noqa: E402
-from alphascope.data import exchange, sources                 # noqa: E402
+from alphascope.data import exchange, revenue, sources        # noqa: E402
 
 import numpy as np                                            # noqa: E402
 
@@ -73,7 +73,10 @@ def main() -> int:
     bench = history("^TWII")
     days = [d for d in bench["dates"] if d > periods[0][0]]
     print(f"逐日套規則 {days[0]} ~ {days[-1]}…", flush=True)
-    events, pool = replay.signals(periods, hist, days)
+    start = dt.date.fromisoformat(periods[0][0])
+    monthly = revenue.series(dt.date(start.year, start.month - 2, 1), today,
+                             progress=lambda m: print(m, flush=True), cache=ROOT / "tools" / ".cache" / "revenue")
+    events, pool = replay.signals(periods, hist, days, yoy=revenue.as_of(monthly))
     result = replay.evaluate(events, pool, hist, bench)
     result.update(generated=today.isoformat(), start=days[0], end=days[-1], tickers=len(markets),
                   missing=len(missing), cost=replay.ROUND_TRIP_COST,

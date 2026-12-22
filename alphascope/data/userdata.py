@@ -10,7 +10,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS holdings (symbol TEXT PRIMARY KEY, shares REAL NOT NULL, cost REAL);
 CREATE TABLE IF NOT EXISTS picks (
     data_date TEXT NOT NULL, list TEXT NOT NULL, symbol TEXT NOT NULL,
-    name TEXT, market TEXT, price REAL, reasons TEXT,
+    name TEXT, market TEXT, price REAL, reasons TEXT, rules TEXT NOT NULL DEFAULT 'v1',
     PRIMARY KEY (data_date, list, symbol)
 );
 CREATE TABLE IF NOT EXISTS docs (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -23,6 +23,8 @@ class UserData:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._conn()) as c, c:
             c.executescript(SCHEMA)
+            if "rules" not in {r[1] for r in c.execute("PRAGMA table_info(picks)")}:      # 舊資料庫補欄位
+                c.execute("ALTER TABLE picks ADD COLUMN rules TEXT NOT NULL DEFAULT 'v1'")
 
     def _conn(self) -> sqlite3.Connection:
         return sqlite3.connect(str(self.path), timeout=30)     # 操作很少，每次開一條，跨執行緒最單純
@@ -49,18 +51,19 @@ class UserData:
         with closing(self._conn()) as c, c:
             if c.execute("SELECT 1 FROM picks WHERE data_date=? LIMIT 1", (scan["data_date"],)).fetchone():
                 return 0
+            rules = scan.get("rules", {})
             rows = [(scan["data_date"], key, p["id"], p["name"], p["market"], p["close"],
-                     json.dumps(p["reasons"], ensure_ascii=False))
+                     json.dumps(p["reasons"], ensure_ascii=False), rules.get(key, "v1"))
                     for key, items in scan["lists"].items() for p in items]
-            c.executemany("INSERT OR IGNORE INTO picks(data_date,list,symbol,name,market,price,reasons) "
-                          "VALUES (?,?,?,?,?,?,?)", rows)
+            c.executemany("INSERT OR IGNORE INTO picks(data_date,list,symbol,name,market,price,reasons,rules) "
+                          "VALUES (?,?,?,?,?,?,?,?)", rows)
             return len(rows)
 
     def picks(self, since: str = "") -> list[dict]:
         with closing(self._conn()) as c:
-            rows = c.execute("SELECT data_date,list,symbol,name,market,price FROM picks "
+            rows = c.execute("SELECT data_date,list,symbol,name,market,price,rules FROM picks "
                              "WHERE data_date>=? ORDER BY data_date DESC, list, symbol", (since,)).fetchall()
-        return [dict(zip(("data_date", "list", "symbol", "name", "market", "price"), r)) for r in rows]
+        return [dict(zip(("data_date", "list", "symbol", "name", "market", "price", "rules"), r)) for r in rows]
 
     # ───── JSON 文件（模擬交易帳戶、自組策略） ─────
     def doc(self, key: str) -> str | None:

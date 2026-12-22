@@ -10,7 +10,7 @@ import numpy as np
 from alphascope.analysis import indicators as ind
 
 LISTS = {
-    "trend": ("趨勢偏強", "收盤在月線、季線、半年線之上且均線依序排列，近三個月上漲，RSI 45–75（還沒過熱）。"),
+    "trend": ("趨勢偏強", "收盤在月線、季線、半年線之上且均線依序排列，近三個月上漲，RSI 45–75（還沒過熱），最新月營收比去年同月成長。"),
     "pullback": ("多頭中回檔", "長期趨勢向上（在半年線上、季線往上），短線拉回：RSI 45 以下且靠近季線。"),
     "breakout": ("放量創新高", "收盤創 60 日新高，成交量超過前 20 日均量 1.5 倍，RSI 85 以下。"),
 }
@@ -20,6 +20,10 @@ PLANS = {
     "pullback": ("反彈型，約 1 個月內沒有轉強就重新評估", "半年線"),
     "breakout": ("短期型，突破後 1～4 週最關鍵", "突破價（前 60 日最高收盤）"),
 }
+# 各清單目前的規則版本：條件或排序一改就要 +1，追蹤紀錄才不會把新舊成績混在一起
+RULES = {"trend": "v2", "pullback": "v1", "breakout": "v1"}
+OLD_TREND = "trend_v1"      # 趨勢偏強的舊規則（不看營收）：不上畫面，只記錄下來跟新規則對照
+TITLES = {"trend": "趨勢偏強 v2", "pullback": "多頭中回檔", "breakout": "放量創新高", OLD_TREND: "趨勢偏強 v1"}
 MIN_BARS = 130
 PICKS_PER_LIST = 8
 
@@ -74,7 +78,12 @@ def plan(key: str, f: dict) -> dict:
             "exit": f"收盤跌破 {level:,.2f} 元（{what}，比現價低 {1 - level / f['close']:.1%}），上榜理由就不成立了"}
 
 
-def reasons(key: str, f: dict, inst: tuple[float, float] | None, inst_days: int) -> list[str]:
+def allowed(key: str, yoy: float | None) -> bool:
+    """股價型態以外的條件。yoy：最新月營收年增率（%），查不到是 None。"""
+    return key != "trend" or (yoy is not None and yoy > 0)
+
+
+def reasons(key: str, f: dict, inst: tuple[float, float] | None, inst_days: int, yoy: float | None = None) -> list[str]:
     """上榜理由：把這個型態的每個條件連同實際數字列出來，使用者可以自己核對。"""
     c = f["close"]
     if key == "trend":
@@ -82,6 +91,8 @@ def reasons(key: str, f: dict, inst: tuple[float, float] | None, inst_days: int)
                f"近三個月 {f['r3m']:+.0%}（條件：要上漲）",
                f"RSI {f['rsi']:.0f}（條件：45–75）",
                f"距 60 日高點 {f['from_high60']:+.1%}（條件：回落不到 10%）"]
+        if yoy is not None:
+            out.append(f"最新月營收比去年同月 {yoy:+.0f}%（條件：要成長）")
     elif key == "pullback":
         out = [f"長期向上：收盤 {c:,.2f} ＞ 半年線 {f['ma120']:,.2f}，且季線比 10 天前高",
                f"RSI {f['rsi']:.0f}（條件：低於 45）",
@@ -114,7 +125,7 @@ def method_steps(market_total: int | None, universe: int) -> list[str]:
     """「這份名單怎麼挑出來的」——桌面版與手機版共用同一份說明。"""
     total = f"{market_total:,} 檔" if market_total else "全部"
     return [
-        "只看三種資料：股價、成交量、三大法人買賣超。不讀新聞、不看公告，也沒有使用 AI。",
+        "只看四種資料：股價、成交量、三大法人買賣超、月營收（只有趨勢偏強用）。不讀新聞，也沒有使用 AI。",
         f"第一步：上市櫃普通股 {total}，只留股價 10 元以上、單日成交金額 1 億元以上的。",
         f"第二步：依成交金額取前 {universe} 檔。冷門股不在掃描範圍。",
         "第三步：抓每檔一年的日 K。半年內有單日漲跌超過 11% 的（資料錯誤或減資、分割）整檔剔除。",
@@ -141,9 +152,14 @@ def risks(f: dict, val: dict | None, inst: tuple[float, float] | None) -> list[s
 
 
 def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tuple], inst_days: dict[str, int],
-           valuations: dict[str, dict], per_list: int = PICKS_PER_LIST) -> dict[str, list[dict]]:
-    """candidates：全市場行情列；history：{id: (close陣列, volume陣列)}。"""
+           valuations: dict[str, dict], per_list: int = PICKS_PER_LIST,
+           revenue: dict[str, float] | None = None) -> dict[str, list[dict]]:
+    """candidates：全市場行情列；history：{id: (close陣列, volume陣列)}；revenue：{id: 月營收年增%}。
+
+    有給 revenue 才套營收條件，同時多回傳一份 OLD_TREND（舊規則）供追蹤對照；None＝抓不到，照舊規則。
+    """
     out = {k: [] for k in LISTS}
+    old: list[dict] = []
     for s in candidates:
         h = history.get(s["id"])
         f = features(*h) if h else None
@@ -154,11 +170,18 @@ def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tu
             bonus = bool(i and i[0] + i[1] > 0)
             if bonus:
                 score += 0.1
-            out[key].append({"id": s["id"], "name": s["name"], "market": s["market"], "score": float(score),
+            yoy = revenue.get(s["id"]) if revenue is not None else None
+            row = ({"id": s["id"], "name": s["name"], "market": s["market"], "score": float(score),
                              "close": f["close"], "chg_pct": f["chg_pct"], "rsi": f["rsi"], "r3m": f["r3m"],
-                             "reasons": reasons(key, f, i, inst_days.get(s["id"], 1)),
+                             "reasons": reasons(key, f, i, inst_days.get(s["id"], 1), yoy if key == "trend" else None),
                              "risks": risks(f, valuations.get(s["id"]), i),
                              "rank_note": rank_note(key, f, bonus), "plan": plan(key, f)})
+            if revenue is not None and key == "trend":
+                old.append(row)
+            if revenue is None or allowed(key, yoy):
+                out[key].append(row)
+    if revenue is not None:
+        out[OLD_TREND] = old
     for key in out:
         out[key] = sorted(out[key], key=lambda x: -x["score"])[:per_list]
     return out

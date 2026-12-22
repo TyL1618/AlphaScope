@@ -122,7 +122,7 @@ class PicksPage(QWidget):
         self.method.setVisible(self.method_btn.isChecked())
 
     def _toggle_method(self, on: bool):
-        self.method_btn.setText(("▾ " if on else "▸ ") + "這份名單怎麼挑的？（只看股價、量、法人；不看新聞、沒用 AI）")
+        self.method_btn.setText(("▾ " if on else "▸ ") + "這份名單怎麼挑的？（只看股價、量、法人、月營收；不看新聞、沒用 AI）")
         self.method.setVisible(on)
 
     # ───── 版面 ─────
@@ -267,6 +267,8 @@ class PicksPage(QWidget):
         for key, col in self.columns.items():
             W.clear_layout(col)
             items = scan["lists"].get(key, [])
+            if key == "trend" and scan.get("rules", {}).get(key) == "v1":
+                col.addWidget(W.label("⚠ 這次抓不到月營收，名單沒有套用營收條件（舊規則）。", "muted", wrap=True))
             if not items:
                 col.addWidget(W.label("今天沒有符合條件的股票。沒有機會也是一種訊息，不用硬找。", "muted", wrap=True))
             for pick in items:
@@ -304,7 +306,7 @@ class PicksPage(QWidget):
         for s in tracking.summarize(rows):
             i = self.sum_table.rowCount()
             self.sum_table.insertRow(i)
-            self.sum_table.setItem(i, 0, cell(screener.LISTS[s["list"]][0], align_right=False))
+            self.sum_table.setItem(i, 0, cell(screener.TITLES[s["list"]], align_right=False))
             self.sum_table.setItem(i, 1, cell(f"{s['horizon']} 日"))
             self.sum_table.setItem(i, 2, cell(str(s["n"])))
             self.sum_table.setItem(i, 3, cell(f"{s['win']:.0%}"))
@@ -316,7 +318,7 @@ class PicksPage(QWidget):
             i = self.detail_table.rowCount()
             self.detail_table.insertRow(i)
             self.detail_table.setItem(i, 0, cell(r["data_date"], align_right=False))
-            self.detail_table.setItem(i, 1, cell(screener.LISTS[r["list"]][0], align_right=False))
+            self.detail_table.setItem(i, 1, cell(screener.TITLES[r["list"]], align_right=False))
             self.detail_table.setItem(i, 2, cell(f"{r['symbol']} {r['name']}", align_right=False))
             self.detail_table.setItem(i, 3, cell(f"{r['price']:,.2f}"))
             for col, n in ((4, 5), (5, 20), (6, 60)):

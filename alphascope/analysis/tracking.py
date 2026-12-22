@@ -8,6 +8,8 @@ import datetime as dt
 
 import numpy as np
 
+from alphascope.analysis.screener import OLD_TREND
+
 HORIZONS = (5, 20, 60)
 ROUND_TRIP_COST = 0.001425 * 2 + 0.003      # 手續費（未打折）買賣各一次 + 股票證交稅
 LOG_DAYS = 330                              # 網頁版紀錄保留天數（歷史股價抓一年）
@@ -31,6 +33,8 @@ def evaluate(picks: list[dict], histories: dict[str, dict], bench: dict | None) 
     out = []
     for p in picks:
         row = dict(p)
+        if row["list"] == "trend" and row.get("rules", "v1") == "v1":      # 舊規則挑的歸到 v1 那一組
+            row["list"] = OLD_TREND
         h = histories.get(p["symbol"])
         for n in HORIZONS:
             r = outcome(p["data_date"], h, n) if h else None
@@ -59,9 +63,10 @@ def summarize(rows: list[dict]) -> list[dict]:
 def append_log(log: list[dict], scan: dict) -> list[dict]:
     """網頁版的名單紀錄（桌面版存在 userdata.db）：收盤定案才記、同一資料日只記第一次、太舊的丟掉。"""
     cut = (dt.date.fromisoformat(scan["data_date"]) - dt.timedelta(days=LOG_DAYS)).isoformat()
-    log = [r for r in log if r["data_date"] >= cut]
+    log = [{"rules": "v1", **r} for r in log if r["data_date"] >= cut]        # 加版本欄位之前記的都是 v1
     if scan.get("complete") and not any(r["data_date"] == scan["data_date"] for r in log):
+        rules = scan.get("rules", {})
         log += [{"data_date": scan["data_date"], "list": key, "symbol": p["id"], "name": p["name"],
-                 "market": p["market"], "price": p["close"]}
+                 "market": p["market"], "price": p["close"], "rules": rules.get(key, "v1")}
                 for key, items in scan["lists"].items() for p in items]
     return log

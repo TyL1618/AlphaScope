@@ -186,7 +186,7 @@ function renderPicks(d) {
   box.replaceChildren(
     el("p", { class: "muted", text: `${d.session}掃描｜資料日 ${d.data_date}｜分析成交最熱的 ${d.analysed} 檔` }),
     fold("怎麼挑的？（不是買賣建議）",
-      el("p", { class: "explain", text: "這是照固定規則篩出的研究清單，不是買賣建議。只看股價、成交量、法人，不看新聞、沒用 AI。" }),
+      el("p", { class: "explain", text: "這是照固定規則篩出的研究清單，不是買賣建議。只看股價、成交量、法人、月營收，不看新聞、沒用 AI。" }),
       ...(d.method || []).map((t) => el("p", { class: "muted", text: t }))),
     d.headline ? fold("⚠ 過去回算：沒有比隨便挑一天買好", el("p", { class: "warn", text: d.headline })) : el("span"));
   for (const list of d.lists) {
@@ -251,14 +251,14 @@ function renderTracking(t) {
       fold("什麼時候會有？", el("p", { class: "muted", text: "每個交易日收盤後記下當天的推薦個股，滿 5 個交易日後開始看得到結果。" })));
   } else {
     body.push(el("p", { class: "muted", text: `${t.since} 起 ${t.count} 筆，${t.matured} 筆滿 5 個交易日` }),
-      fold("怎麼算的？", el("p", { class: "muted", text: `推薦隔天開盤買、持有 N 天收盤賣，扣手續費與證交稅。${t.matured < 30 ? "樣本少於 30 筆時，數字參考價值很低。" : ""}` })));
+      fold("怎麼算的？", el("p", { class: "muted", text: `推薦隔天開盤買、持有 N 天收盤賣，扣手續費與證交稅。名稱後面有 * 的是趨勢偏強舊規則 v1（不看營收）挑的，只拿來對照。${t.matured < 30 ? "樣本少於 30 筆時，數字參考價值很低。" : ""}` })));
     if (t.summary.length) {
       body.push(tbl(["名單", "持有", "筆數", "賺錢比例", "中位數", "比大盤"],
         t.summary.map((s) => [s.title, s.horizon + " 天", String(s.n), (s.win * 100).toFixed(0) + "%", pctOr(s.median), pctOr(s.excess)])));
     }
     body.push(el("details", {}, el("summary", { text: "最近的逐筆紀錄" }),
       tbl(["名單日", "股票", "當時價", "5 天", "20 天", "60 天"],
-        t.rows.map((r) => [r.data_date.slice(5), `${r.symbol} ${r.name}`, fmt(r.price), pctOr(r.r5), pctOr(r.r20), pctOr(r.r60)]))));
+        t.rows.map((r) => [r.data_date.slice(5), `${r.symbol} ${r.name}${r.list === "trend_v1" ? "*" : ""}`, fmt(r.price), pctOr(r.r5), pctOr(r.r20), pctOr(r.r60)]))));
   }
   $("tracking").replaceChildren(el("section", { class: "card past" }, ...body));
 }

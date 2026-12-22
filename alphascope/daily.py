@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 from alphascope.analysis import screener
-from alphascope.data import exchange, sources
+from alphascope.data import exchange, revenue, sources
 from alphascope.data.net import NetError
 from alphascope.data.service import now_tpe
 
@@ -39,7 +39,7 @@ def is_complete(data_date: str, now: dt.datetime | None = None) -> bool:
 
 def needs_rescan(scan: dict | None, now: dt.datetime | None = None) -> bool:
     """盤前 / 盤中 / 盤後各掃一次；盤中每 30 分鐘更新；週末沿用上次。"""
-    if not scan:
+    if not scan or "rules" not in scan:      # 舊版程式留下的結果（還沒有營收條件）
         return True
     now = now or now_tpe()
     if now.weekday() >= 5:
@@ -130,9 +130,18 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
         vals = {}
         errors.append(str(e))
 
+    progress("抓月營收…")
+    try:
+        month, yoy = revenue.latest(data_date)
+    except NetError as e:
+        month, yoy = None, None                       # 抓不到就照舊規則挑，畫面與紀錄都會標明
+        errors.append(str(e))
+
     lists = screener.screen(universe, {k: (h["close"], h["volume"]) for k, h in hist.items()},
-                            inst, inst_days, vals)
+                            inst, inst_days, vals, revenue=yoy)
+    rules = dict(screener.RULES, **({} if yoy is not None else {"trend": "v1"}))
     now = now_tpe()
     return {"scanned_at": now.isoformat(timespec="minutes"), "session": session_name(now),
             "data_date": data_date, "complete": is_complete(data_date, now),
-            "market_total": len(snapshot), "universe": len(universe), "analysed": len(hist), "lists": lists, "errors": errors}
+            "market_total": len(snapshot), "universe": len(universe), "analysed": len(hist), "lists": lists, "rules": rules, "revenue_month": month,
+            "errors": errors}

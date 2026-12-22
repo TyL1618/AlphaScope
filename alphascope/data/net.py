@@ -21,6 +21,7 @@ USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AlphaScope/0.1"
 # 每個主機兩次請求之間至少隔幾秒
 _HOST_INTERVAL = {
     "www.twse.com.tw": 2.0,
+    "mopsov.twse.com.tw": 1.0,
     "openapi.twse.com.tw": 0.5,
     "www.tpex.org.tw": 0.5,
     "api.finmindtrade.com": 0.4,

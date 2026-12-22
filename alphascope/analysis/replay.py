@@ -46,8 +46,12 @@ def _index_return(bench: dict, buy_date: str, sell_date: str) -> float | None:
 
 
 def signals(periods: list[tuple[str, list[str]]], histories: dict[str, dict], days: list[str],
-            per_list: int = screener.PICKS_PER_LIST):
+            per_list: int = screener.PICKS_PER_LIST, allow=None, yoy=None):
     """逐日重跑規則。periods：[(股票池決定日, [代號])]，依日期遞增；只套用在決定日「之後」的日子。
+
+    allow(代號, 日期)：實驗用的額外過濾條件，只影響能不能上榜，不影響 pool（比較基準要一樣）。
+
+    yoy(代號, 日期)：月營收年增；有給就套名單現行的營收條件（screener.allowed），沒給就是只看股價的舊規則。
 
     回傳 (events, pool)。events：[(清單, 代號, 在該股資料中的 index, 失效價)]；pool：所有可比較的 (代號, index)。
     """
@@ -70,7 +74,11 @@ def signals(periods: list[tuple[str, list[str]]], histories: dict[str, dict], da
             if f is None:
                 continue
             pool.append((sid, i))
+            if allow is not None and not allow(sid, day):
+                continue
             for key, score in screener.match(f).items():
+                if yoy is not None and not screener.allowed(key, yoy(sid, day)):
+                    continue
                 found[key].append((score, sid, i, screener.exit_level(key, f)))
         for key, rows in found.items():
             for _score, sid, i, stop in sorted(rows, key=lambda r: -r[0])[:per_list]:

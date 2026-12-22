@@ -48,6 +48,7 @@
 | `alphascope/data/telegram.py`、`analysis/digest.py` | Bot API（錯誤訊息不含 token）；推播文字（三邊共用） |
 | `alphascope/daily.py` | 每日掃描流程與場次 / 重掃規則（桌面版與 Actions 共用） |
 | `alphascope/data/exchange.py` | 證交所 / 櫃買：全市場行情、估值、三大法人、除權息預告、休市日 |
+| `alphascope/data/revenue.py` | 月營收年增：抓取、解析、「哪天起看得到」（次月 12 日），掃描與回算共用 |
 | `alphascope/data/userdata.py` | `userdata.db`：持股、歷史名單（跟股價快取分開） |
 | `alphascope/analysis/screener.py`、`tracking.py`、`events.py`、`portfolio.py` | 篩選規則、名單績效、事件日曆、持股風險（皆為純函式） |
 | `tools/make_icon.py` | 產生 `icon.ico`（16–256 七種尺寸，小尺寸自動簡化）與 `icon.png` |
@@ -123,7 +124,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 | `tools/backtest_picks.py` | 重算 `alphascope/picks_history.json`（約 5 分鐘，**建議每季跑一次並 commit**） |
 
 - 股票池用每季開始時的成交金額排行（證交所 / 櫃買歷史行情），只套用在之後的日子，避免拿今天的熱門股回放。已下市的股票 Yahoo 抓不到，仍有少量存活者偏差。
-- 持有期間單日變動超過 11% 的交易整筆剔除（減資 / 分割未調整）。不含股利；即時掃描的法人加分未納入。
+- 持有期間單日變動超過 11% 的交易整筆剔除（減資 / 分割未調整）。不含股利；即時掃描的法人加分未納入。趨勢偏強套用月營收條件（同樣只用當天看得到的那一期）。
 - **2022-10～2026-12 的結果：三個名單持有 5 / 20 / 60 天都沒有明顯贏過同一股票池的任意日買進，中位數落後加權指數；照失效價出場會降低賺錢比例（突破型 60 天 52% → 22%），換到較小的最差一成虧損。** 介面必須照實顯示，不要挑好看的天數當建議。改篩選條件後要重跑回算；反覆調條件到回算變好看就是過度最佳化。
 
 **價位機率表**（`analysis/reach.py` → `alphascope/reach_table.json`，同一支 `backtest_picks.py` 產生）：依「最近 20 天年化波動」分 5 組，統計買進（隔天開盤）後 5 / 15 / 60 個交易日內最高 / 最低價碰到各幅度的比例，以及「到價就賣」的賺錢比例與平均報酬。
@@ -147,6 +148,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 | FinMind `TaiwanStockInfo` | 股票清單（上市 / 上櫃 / 興櫃 / ETF） | 7 天更新一次 |
 | FinMind `TaiwanStockPER`、`MonthRevenue`、`MarginPurchaseShortSale`、`InstitutionalInvestorsBuySell` | 估值、月營收、融資券、三大法人 | 起始日對齊月初，讓快取鍵一個月內固定 |
 | FinMind `TaiwanFuturesDaily`、`TaiwanFuturesInstitutionalInvestors` | 台指期日夜盤、外資未平倉 | |
+| 公開資訊觀測站 `t21sc03` 彙總表 | 全市場月營收年增（名單規則與回算） | 一個市場一個月一頁；短時間抓太多會切斷連線，回算時每月存檔在 `tools/.cache/revenue/` |
 | Yahoo chart API | 國際指數、ADR、匯率、台股盤中即時 K 棒、台股備援 | |
 
 - FinMind 免費版不帶 token 也能用；額度用完回 HTTP 402，設定頁可貼 token。`TaiwanStockPriceAdj`、`CapitalReductionReferencePrice` 是付費資料集，未使用。
@@ -211,7 +213,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - **還沒放進版面（沒有 parent）的 widget 不可 `setVisible(True)`**：會變成獨立的小視窗，exe 啟動時在螢幕上閃一下。`ExplainLabel._set_shown()` 沒 parent 時只做隱藏。
 - 自訂座標軸（`PctAxis`、`MoneyAxis`）要 `enableAutoSIPrefix(False)`，否則 pyqtgraph 會在軸標題自動加「(x0.001)」。
 - **Python 3.14 連證交所 / 櫃買會 `CERTIFICATE_VERIFY_FAILED: Missing Subject Key Identifier`**：3.13 起預設開 `VERIFY_X509_STRICT`。`net.ssl_context()` 只對這兩個網域關掉該旗標，憑證鏈與主機名稱照常驗證。
-- 名單只依股價、成交量、法人買賣超（不含新聞 / 語言模型）。改篩選條件時，`screener.reasons()`、`rank_note()`、`method_steps()` 與 `LISTS` 的規則文字要一起改，畫面上的說明才不會跟實際行為不一致。
+- 名單只依股價、成交量、法人買賣超、月營收（不含新聞 / 語言模型）。趨勢偏強 v2 要求最新月營收年增 > 0（`screener.allowed`）；抓不到營收時退回 v1 並在畫面標明。舊規則另記在 `trend_v1`，只進追蹤。改篩選條件時，`screener.reasons()`、`rank_note()`、`method_steps()` 與 `LISTS` 的規則文字要一起改，畫面上的說明才不會跟實際行為不一致。
 - 績效追蹤的原則：只記收盤定案的名單、同一資料日只記第一次、進場價用隔天開盤。改規則時不要破壞這三點。
 - 側邊欄項目多，150% 縮放下視窗高度僅約 470：`MainWindow.resizeEvent` 切換緊湊間距，導覽列另包 QScrollArea。
 - **`.bat` 一定要 CRLF**：LF 換行加上中文，cmd.exe 會把行切碎當指令執行。用腳本改寫 bat 時要保留換行；`.gitattributes` 與 `test_packaging.py` 有守。
@@ -231,6 +233,20 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 2026-12-22：v0.5.0 網頁版改漢堡選單、沉浸式全螢幕、禁止選取複製、次要說明收合、部署後自動更新；兩邊分頁名稱改四字（推薦個股、策略回測、系統設定）。
 - 2026-12-22：v0.5.1 價位機率表改欄名（賺錢機率 / 平均賺賠）；碰到機率不到 5% 的目標顯示「—」（等於抱到期，列數字會被誤讀）。
 - 2026-12-22：v0.5.2 價位機率主表只留漲幅 / 價位 / 機率；「到價就賣」的比較（最後有賺、平均每次）收合起來。把停利比較跟到價機率放同一張表，使用者看不懂。
+- 2026-12-22：追蹤紀錄加 `rules` 欄位（各清單版本在 `screener.RULES`）。名單規則一改就要 +1。
+- 2026-12-22：v0.6.0 趨勢偏強改 v2（加月營收年增 > 0），v1 同時記錄做對照（清單代號 `trend_v1`）。
+
+### 名單規則實驗（`tools/experiment_rules.py`，資料 2022-10～2026-12，持有 20 天）
+
+「比大盤」為中位數。過關標準寫在工具開頭。隨便挑一天買（同一股票池）：比大盤 -2.7%、賺錢 49%、平均 +1.4%。
+
+| 清單 | 原規則 | 大盤在 200 日線上 | 月營收年增 | 兩個都加 |
+|---|---|---|---|---|
+| 趨勢偏強 | -3.1% | -3.1%（不過） | -2.5%（過） | -2.5%（過） |
+| 多頭中回檔 | -3.2% | -3.0%（不過） | -3.6%（不過） | -3.4%（不過） |
+| 放量創新高 | -2.9% | -3.1%（不過） | -2.8%（過） | -3.1%（過） |
+
+結論：只有「趨勢偏強＋月營收年增」的改善稍有份量（4 年都贏原規則），但也只是跟隨便挑差不多，沒有贏大盤。放量創新高的 0.1 個百分點視為雜訊（過關標準沒設最小改善幅度，之後要加）。v0.6.0 只把營收條件加到趨勢偏強。
 
 ## 10. 開發排程
 | 階段 | 內容 | 狀態 |

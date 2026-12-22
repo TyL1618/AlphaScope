@@ -38,6 +38,7 @@
 - Telegram token 在網址裡：錯誤訊息、log、備份檔都不可以帶到 token。
 - 網頁版的分析走 `alphascope/webapi.py`：不要在 JavaScript 重寫計算；新依賴模組要加進 `tools/export_web.py` 的 `BUNDLE`。
 - 不做放空 / 槓桿 / 當沖；畫面只描述歷史統計，不下「買 / 賣」指令。
+- 名單規則（screener 的 LISTS / features / match / 排序）一改就把 `screener.RULES` 裡那份清單的版本 +1（舊版要對照就像 `trend_v1` 另外記）；新條件先用 `tools/experiment_rules.py` 比過再說。
 
 ## DEVDOC 索引
 - 1 概觀｜2 檔案結構（2.1 資料流、2.2 頁面約定、2.3 網頁版、2.4 名單與價位機率、2.5 積木策略）｜3 環境與相依（3.1 資料來源、3.2 時間規則）｜4 打包｜5 Icon｜6 使用者資料｜7 測試｜8 踩雷｜9 變更紀錄｜10 開發排程

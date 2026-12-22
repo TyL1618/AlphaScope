@@ -85,10 +85,10 @@ def test_session_and_rescan_rules():
     assert not daily.is_complete("2026-12-21", mon(10))
     assert daily.is_complete("2026-12-21", mon(15))
     assert daily.is_complete("2026-12-18", mon(8))
-    scan = {"scanned_at": mon(8).isoformat(), "session": "盤前", "complete": True}
+    scan = {"scanned_at": mon(8).isoformat(), "session": "盤前", "complete": True, "rules": {}}
     assert not daily.needs_rescan(scan, mon(8, 50))
     assert daily.needs_rescan(scan, mon(9, 30))                     # 換場次
-    scan = {"scanned_at": mon(10).isoformat(), "session": "盤中", "complete": False}
+    scan = {"scanned_at": mon(10).isoformat(), "session": "盤中", "complete": False, "rules": {}}
     assert not daily.needs_rescan(scan, mon(10, 20)) and daily.needs_rescan(scan, mon(10, 40))
     sat = dt.datetime(2026, 12, 26, 10, tzinfo=TPE)
     assert not daily.needs_rescan(scan, sat) and daily.needs_rescan(None, sat)
