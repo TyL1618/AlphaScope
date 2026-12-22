@@ -1,4 +1,4 @@
-"""積木策略編輯視窗（策略實驗室用）。積木定義與檢查都在 backtest/blocks.py。"""
+"""積木策略編輯視窗（策略回測用）。積木定義與檢查都在 backtest/blocks.py。"""
 from __future__ import annotations
 
 import copy

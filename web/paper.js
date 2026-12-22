@@ -74,7 +74,7 @@ function initPaper() {
     el("label", {}, el("span", { text: "下單時的心情" }), mood),
     el("label", {}, el("span", { text: "理由" }), reason),
     el("button", { type: "submit", class: "primary", text: "送出委託" }),
-    el("p", { class: "muted novice", text: "早上 9 點前下的單用當天開盤價成交，之後下的用下一個交易日開盤價。網頁版等收盤資料出來後才看得到成交。" }));
+    fold("什麼時候成交？", el("p", { class: "muted", text: "早上 9 點前下的單用當天開盤價成交，之後下的用下一個交易日開盤價。網頁版等收盤資料出來後才看得到成交。" })));
   $("paper").replaceChildren(el("p", { id: "paperMsg", class: "warn" }), el("div", { id: "paperTop" }), form, el("div", { id: "paperBody" }));
 }
 
@@ -140,7 +140,7 @@ function renderPaper() {
       x: c.dates, series, readout: (i) => `${c.dates[i]}　帳戶 ${money(c.equity[i])}` + (c.index.length ? `　大盤 ${money(c.index[i])}` : ""),
     })));
   }
-  body.push(card("交易日記", "sample_size", ...stats.map((t) => el("p", { class: "muted", text: t })),
+  body.push(card("交易日記", "sample_size", fold("統計", ...stats.map((t) => el("p", { class: "muted", text: t }))),
     journal.length ? el("div", { class: "list" }, ...journal) : null));
 
   const cash = el("input", { type: "number", min: "10000", step: "10000", value: r.cash0, inputmode: "numeric" });
@@ -154,7 +154,7 @@ function renderPaper() {
       el("button", { type: "button", text: "重新開始", click: () => {
         if (confirm("清掉目前所有模擬交易和日記？清掉之後無法復原（可以先匯出備份）。")) runPaper({ type: "reset", cash: Number(cash.value) });
       } })),
-    el("p", { class: "muted", text: "資料只存在這台裝置的瀏覽器裡。清除瀏覽器資料會一起清掉，重要的話定期匯出備份；備份檔跟桌面版通用。" })));
+    fold("資料存在哪？", el("p", { class: "muted", text: "只存在這台裝置的瀏覽器裡。清除瀏覽器資料會一起清掉，重要的話定期匯出備份；備份檔跟桌面版通用。" }))));
   $("paperBody").replaceChildren(...body.filter(Boolean));
 }
 

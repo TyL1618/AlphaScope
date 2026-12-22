@@ -25,7 +25,7 @@ class SettingsPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(22, 16, 22, 16)
         lay.setSpacing(12)
-        lay.addWidget(W.PageHeader("設定", "外觀、交易成本與資料來源。修改後立即儲存。"))
+        lay.addWidget(W.PageHeader("系統設定", "外觀、交易成本與資料來源。修改後立即儲存。"))
         row = QHBoxLayout()
         row.setSpacing(14)
         col1, col2 = QVBoxLayout(), QVBoxLayout()
@@ -254,7 +254,7 @@ class SettingsPage(QWidget):
     def _tg_now(self):
         scan = self.ctx.win.pages["picks"].scan
         if not scan:
-            self.tg_msg.setText("還沒有名單。先到「每日推薦」掃描一次。")
+            self.tg_msg.setText("還沒有名單。先到「推薦個股」掃描一次。")
             return
         self.tg_msg.setText("傳送中…")
         notify.send_digest(self, self.ctx, scan, on_done=lambda: self.tg_msg.setText("已送出，看一下 Telegram。"),

@@ -13,7 +13,7 @@ def compose(scan: dict, portfolio: dict | None = None, top: int = TOP) -> str:
     lists = scan["lists"]
     if isinstance(lists, list):
         lists = {x["key"]: x["items"] for x in lists}
-    lines = ["AlphaScope 觀察名單", f"資料日期 {scan['data_date']}（{scan.get('session', '')}掃描）"]
+    lines = ["AlphaScope 推薦個股", f"資料日期 {scan['data_date']}（{scan.get('session', '')}掃描）"]
     for key, (title, _rule) in screener.LISTS.items():
         items = lists.get(key) or []
         lines += ["", f"【{title}】{len(items)} 檔" + (f"，列前 {top}" if len(items) > top else "")]

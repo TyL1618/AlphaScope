@@ -84,15 +84,15 @@ class Logo(QWidget):
 class MainWindow(QMainWindow):
     PAGES = [
         ("market", "市場總覽", "盤前 / 盤後一眼看懂"),
-        ("picks", "每日推薦", "盤前 / 盤中 / 盤後觀察名單"),
+        ("picks", "推薦個股", "盤前 / 盤中 / 盤後觀察名單"),
         ("stock", "個股分析", "輸入代號，白話體檢"),
         ("portfolio", "持股體檢", "風險集中在哪裡"),
         ("paper", "模擬交易", "假錢練習 + 交易日記"),
         ("calc", "績效試算", "定期定額 / 未來區間"),
-        ("lab", "策略實驗室", "回測 + 防呆警報"),
+        ("lab", "策略回測", "回測 + 防呆警報"),
         ("events", "事件日曆", "除權息 / 財報 / 休市"),
         ("glossary", "名詞百科", "看不懂就查這裡"),
-        ("settings", "設定", "主題 / 字級 / 手續費"),
+        ("settings", "系統設定", "主題 / 字級 / 手續費"),
     ]
 
     def __init__(self, cfg: dict | None = None, service: DataService | None = None, scale: float = 1.0):

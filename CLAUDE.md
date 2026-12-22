@@ -33,6 +33,8 @@
 - 連證交所 / 櫃買要走 `net.ssl_context()`，不要整個關掉憑證驗證。
 - `userdata.db` 是使用者資料（持股、名單紀錄），不可當快取清掉。
 - 功能要兩邊一起做（桌面版與網頁版一致），計算寫在共用模組。
+- 分頁名稱四個字；網頁版的次要說明用 `fold()` 收合，不要攤開長段文字。
+- 網頁版靠 `data/version.json` 自動更新、`sw.js` 先連網：不要改回快取優先；新增 `web/*.js` 要加進 `sw.js` 的 `SHELL`。
 - Telegram token 在網址裡：錯誤訊息、log、備份檔都不可以帶到 token。
 - 網頁版的分析走 `alphascope/webapi.py`：不要在 JavaScript 重寫計算；新依賴模組要加進 `tools/export_web.py` 的 `BUNDLE`。
 - 不做放空 / 槓桿 / 當沖；畫面只描述歷史統計，不下「買 / 賣」指令。

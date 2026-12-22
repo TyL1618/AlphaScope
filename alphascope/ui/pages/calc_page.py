@@ -179,7 +179,7 @@ class CalcPage(QWidget):
     def on_show(self, symbol: str | None = None, **kw):
         c = self.ctx.costs()
         self.cost_note.setText(f"成本：手續費 {c.fee_rate * c.discount:.4%}（{c.discount * 10:g} 折）、零股最低 {c.odd_min_fee:g} 元、"
-                               f"滑價 {c.slippage:.2%}。可到「設定」修改。")
+                               f"滑價 {c.slippage:.2%}。可到「系統設定」修改。")
         if symbol:
             self.sym.setText(symbol)
             self.run()

@@ -2,11 +2,12 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>AlphaScope 量化研究室</title>
-<meta name="description" content="給股市新手看的台股工具：市場總覽、觀察名單、個股分析、績效試算，附白話解釋。">
+<meta name="description" content="給股市新手看的台股工具：市場總覽、推薦個股、個股分析、績效試算，附白話解釋。">
 <meta name="theme-color" content="#080c14">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="AlphaScope">
 <link rel="manifest" href="manifest.json">
@@ -16,21 +17,25 @@
 </head>
 <body>
 <header>
-  <h1>AlphaScope</h1>
-  <button id="themeBtn" type="button" aria-label="切換亮色或暗色">◐</button>
+  <button id="menuBtn" type="button" class="icon" aria-label="開啟選單">☰</button>
+  <h1><button id="homeBtn" type="button" aria-label="回市場總覽">AlphaScope</button></h1>
+  <span id="pageName" class="muted">市場總覽</span>
+  <button id="themeBtn" type="button" class="icon" aria-label="切換亮色或暗色">◐</button>
 </header>
-<nav>
-  <button type="button" data-tab="app" aria-pressed="true">市場</button>
-  <button type="button" data-tab="picks" aria-pressed="false">名單</button>
-  <button type="button" data-tab="stock" aria-pressed="false">個股</button>
-  <button type="button" data-tab="calc" aria-pressed="false">試算</button>
-  <button type="button" data-tab="lab" aria-pressed="false">回測</button>
-  <button type="button" data-tab="portfolio" aria-pressed="false">持股</button>
-  <button type="button" data-tab="paper" aria-pressed="false">模擬</button>
-  <button type="button" data-tab="events" aria-pressed="false">日曆</button>
-  <button type="button" data-tab="glossary" aria-pressed="false">名詞</button>
-  <button type="button" data-tab="settings" aria-pressed="false">設定</button>
-</nav>
+<dialog id="menu">
+  <nav>
+    <button type="button" data-tab="app" aria-pressed="true">市場總覽</button>
+    <button type="button" data-tab="picks" aria-pressed="false">推薦個股</button>
+    <button type="button" data-tab="stock" aria-pressed="false">個股分析</button>
+    <button type="button" data-tab="calc" aria-pressed="false">績效試算</button>
+    <button type="button" data-tab="lab" aria-pressed="false">策略回測</button>
+    <button type="button" data-tab="portfolio" aria-pressed="false">持股體檢</button>
+    <button type="button" data-tab="paper" aria-pressed="false">模擬交易</button>
+    <button type="button" data-tab="events" aria-pressed="false">事件日曆</button>
+    <button type="button" data-tab="glossary" aria-pressed="false">名詞百科</button>
+    <button type="button" data-tab="settings" aria-pressed="false">系統設定</button>
+  </nav>
+</dialog>
 <p id="updated" class="muted">載入中…</p>
 <main id="app"></main>
 <main id="picks" hidden></main>
@@ -44,8 +49,11 @@
 <main id="glossary" hidden></main>
 <main id="settings" hidden></main>
 <footer class="muted">
-  資料來源：FinMind、Yahoo Finance、證交所、櫃買中心。市場、名單、日曆每天盤前與盤後更新；個股與試算在開啟時抓收盤資料、在你的裝置上計算。都不是即時報價。<br>
-  所有內容由歷史資料計算，僅供參考，不是買賣建議。
+  <details class="fold">
+    <summary>資料來源與聲明</summary>
+    <p>資料來源：FinMind、Yahoo Finance、證交所、櫃買中心。市場總覽、推薦個股、事件日曆每天盤前與盤後更新；個股分析與績效試算在開啟時抓收盤資料、在你的裝置上計算。都不是即時報價。</p>
+    <p>所有內容由歷史資料計算，僅供參考，不是買賣建議。</p>
+  </details>
 </footer>
 <dialog id="sheet">
   <h2 id="sheetName"></h2>
@@ -62,5 +70,6 @@
 <script src="lab.js"></script>
 <script src="glossary.js"></script>
 <script src="settings.js"></script>
+<script src="shell.js"></script>
 </body>
 </html>

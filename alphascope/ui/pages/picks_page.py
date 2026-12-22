@@ -1,4 +1,4 @@
-"""每日推薦：三種型態的觀察名單（附理由與風險）＋過去名單的實際表現。"""
+"""推薦個股：三種型態的觀察名單（附理由與風險）＋過去名單的實際表現。"""
 from __future__ import annotations
 
 import datetime as dt
@@ -72,7 +72,7 @@ class PicksPage(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(22, 16, 22, 16)
         lay.setSpacing(10)
-        lay.addWidget(W.PageHeader("每日推薦", "照固定規則掃描成交最熱的 150 檔，列出符合型態的股票、理由和風險。"))
+        lay.addWidget(W.PageHeader("推薦個股", "照固定規則掃描成交最熱的 150 檔，列出符合型態的股票、理由和風險。"))
 
         bar = QHBoxLayout()
         self.info = W.label("尚未掃描", "secondary", wrap=True)

@@ -18,9 +18,8 @@ function labParams(values) {
   const st = current();
   $("labDesc").replaceChildren(
     el("p", {}, el("strong", { text: st.one_liner })),
-    el("p", { class: "muted", text: st.logic }),
-    el("p", { class: "muted", text: "適合：" + st.good_for }),
-    el("p", { class: "muted", text: "弱點：" + st.weakness }));
+    fold("策略說明", el("p", { class: "muted", text: st.logic }), el("p", { class: "muted", text: "適合：" + st.good_for }),
+      el("p", { class: "muted", text: "弱點：" + st.weakness })));
   $("labParams").replaceChildren(...(st.params.length ? st.params.map((p) => el("label", {},
     el("span", {}, p.label, help(p.term)),
     el("input", { type: "number", name: p.key, min: p.lo, max: p.hi, step: p.step,
@@ -82,7 +81,7 @@ function drawEditor() {
   const [kind, i] = $("labStrategy").value.split(":");
   const num = (label, key, max) => el("label", {}, el("span", { text: label }),
     el("input", { type: "number", min: 0, max, value: draft[key], inputmode: "decimal", change: (e) => { draft[key] = Number(e.target.value) || 0; } }));
-  $("labDesc").replaceChildren(el("p", { class: "muted", text: "用條件積木組出自己的買賣規則。停損、停利、天數填 0 代表不使用。停損停利看收盤價，隔天開盤才賣。" }));
+  $("labDesc").replaceChildren(fold("積木怎麼用", el("p", { class: "muted", text: "用條件積木組出自己的買賣規則。停損、停利、天數填 0 代表不使用。停損停利看收盤價，隔天開盤才賣。" })));
   $("labParams").replaceChildren(
     el("label", {}, el("span", { text: "策略名稱" }),
       el("input", { type: "text", maxlength: 30, value: draft.name, change: (e) => { draft.name = e.target.value; } })),
@@ -173,30 +172,33 @@ function renderLab(d, name) {
     lineChart({ x: d.dates, series: [{ name: d.strategy, y: d.equity, color: "--accent", width: 2 },
       { name: "買進持有", y: d.bh_equity, color: "--amber" }],
       readout: (i) => `${d.dates[i]}　策略 ${money(d.equity[i])}　買進持有 ${money(d.bh_equity[i])}` }),
-    el("p", { class: "explain", text: `從 ${s.start} 到 ${s.end}（${s.years.toFixed(1)} 年）用「${d.strategy}」操作 ${name}：年化 ${pc(s.cagr)}，同期什麼都不做抱著是 ${pc(b.cagr)}。${ddText}` }));
+    fold("白話解讀", el("p", { class: "explain", text: `從 ${s.start} 到 ${s.end}（${s.years.toFixed(1)} 年）用「${d.strategy}」操作 ${name}：年化 ${pc(s.cagr)}，同期什麼都不做抱著是 ${pc(b.cagr)}。${ddText}` })));
 
   const warnings = d.warnings.map((w) => el("div", { class: "card" },
     el("div", {}, el("span", { class: WARN_ICON[w.level][1], text: WARN_ICON[w.level][0] + "　" }), el("strong", { text: w.title }), help(w.term)),
-    el("p", { class: "muted", text: w.text })));
+    fold("為什麼", el("p", { class: "muted", text: w.text }))));
 
   const body = [t, equity, el("h2", { text: "防呆警報：這個結果可不可信" }), ...warnings];
 
   if (d.random.ok) {
     body.push(card("隨機對照：策略 vs 300 個亂買版本", "random_test",
       histChart(d.random.hist, [{ v: d.random.real, color: "--accent" }, { v: d.random.median, color: "--amber" }]),
-      el("p", { class: "muted", text: `柱子是「持有天數一樣、但進出時間隨機」的版本的年化報酬分布。藍線是你的策略（${pc(d.random.real)}），黃線是隨機中位數；你的策略贏過 ${d.random.pct.toFixed(0)}% 的隨機版本。` })));
+      el("p", { class: "muted", text: `贏過 ${d.random.pct.toFixed(0)}% 的亂買版本` }),
+      fold("怎麼看這張圖", el("p", { class: "muted", text: `柱子是「持有天數一樣、但進出時間隨機」的版本的年化報酬分布。藍線是你的策略（${pc(d.random.real)}），黃線是隨機中位數。` }))));
   }
   if (d.oos.ok) {
     body.push(card("樣本外測試", "out_of_sample",
       table(["期間", "策略年化", "買進持有"], [["前段（樣本內）", [pc(d.oos.in), tone(d.oos.in)], pc(d.oos.bh_in)],
         ["後段（樣本外）", [pc(d.oos.out), tone(d.oos.out)], pc(d.oos.bh_out)]]),
-      el("p", { class: "muted", text: `以 ${d.oos.cut_date} 切成兩段。後段就像「沒看過的未來」；只有前段好看、後段不行，代表規則是照著過去量身訂做的。` })));
+      fold("怎麼看", el("p", { class: "muted", text: `以 ${d.oos.cut_date} 切成兩段。後段就像「沒看過的未來」；只有前段好看、後段不行，代表規則是照著過去量身訂做的。` }))));
   }
   if (d.sens) {
     body.push(card("參數熱圖（年化報酬 %）", "overfitting",
-      el("p", { class: "muted", text: `橫軸：${d.sens.lx}；縱軸：${d.sens.ly}。框起來的是目前參數。好策略是一大片顏色差不多的區域，只有一格特別亮代表是剛好調出來的。` }),
+      el("p", { class: "muted", text: `橫軸：${d.sens.lx}；縱軸：${d.sens.ly}` }),
       heatTable(d.sens),
-      el("p", { class: "muted", text: `附近組合有 ${share(d.sens.share_positive)} 年化為正；最好的一格比中位數高 ${fmt(d.sens.spread * 100, 1)} 個百分點。` })));
+      fold("怎麼看熱圖",
+        el("p", { class: "muted", text: "框起來的是目前參數。好策略是一大片顏色差不多的區域，只有一格特別亮代表是剛好調出來的。" }),
+        el("p", { class: "muted", text: `附近組合有 ${share(d.sens.share_positive)} 年化為正；最好的一格比中位數高 ${fmt(d.sens.spread * 100, 1)} 個百分點。` }))));
   }
 
   body.push(card("買賣點", null, lineChart({ x: d.dates,
@@ -204,7 +206,7 @@ function renderLab(d, name) {
       ...d.overlays.map((o) => ({ name: o.name, y: o.y, color: LAB_COLOR[o.color] }))],
     markers: d.markers,
     readout: (i) => `${d.dates[i]}　收盤 ${fmt(d.close[i])}` }),
-  el("p", { class: "muted", text: "紅色三角是買進、綠色三角是賣出（最多標最近 100 筆交易）。" })));
+  el("p", { class: "muted", text: "紅三角買、綠三角賣" })));
 
   body.push(card("逐年報酬", null, table(["年度", "策略", "買進持有"],
     d.years.map(([y, v, bh]) => [String(y), [pc(v), tone(v)], [pc(bh), tone(bh)]]))));
@@ -230,7 +232,7 @@ function initLab() {
     el("div", { id: "labDesc" }),
     el("div", { id: "labParams" }),
     el("button", { type: "submit", class: "primary", id: "labRun", text: "開始回測" }),
-    el("p", { class: "muted", text: "每天收盤後判斷訊號、隔天開盤才買賣（不偷看未來）；手續費、證交稅、滑價與股利都算進去。全部資金進出，不加槓桿、不放空。" }));
+    fold("回測的規則", el("p", { class: "muted", text: "每天收盤後判斷訊號、隔天開盤才買賣（不偷看未來）；手續費、證交稅、滑價與股利都算進去。全部資金進出，不加槓桿、不放空。" })));
   $("lab").replaceChildren(el("p", { id: "labMsg", class: "warn" }), form, el("div", { id: "labBody" }));
   draft = null;
   strategyOptions("ma_cross");

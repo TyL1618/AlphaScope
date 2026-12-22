@@ -71,6 +71,14 @@ function help(id) {
   });
 }
 
+// 次要說明收合起來（▶ 點開變 ▼）。裡面全是白話說明的，進階模式整塊不顯示。
+function fold(label, ...kids) {
+  const body = kids.flat().filter(Boolean);
+  if (!body.length) return null;
+  const soft = body.every((k) => k.classList && k.classList.contains("explain"));
+  return el("details", { class: soft ? "fold soft" : "fold" }, el("summary", { text: label }), ...body);
+}
+
 const card = (title, termId, ...kids) =>
   el("section", { class: "card" }, el("h2", {}, title, help(termId)), ...kids);
 
@@ -108,16 +116,16 @@ function render(d) {
   if (v) {
     app.append(card("盤前氣氛", "change_pct",
       el("div", { class: "big " + v.tone, text: v.mood }),
-      el("p", { class: "muted", text: v.notes.length ? "依據：" + v.notes.join("、") : "國際資料不足" }),
-      el("p", { class: "explain", text: "這是「今天開盤大概的氣氛」，不是預測收盤漲跌。" })));
+      fold("依據與說明", el("p", { class: "muted", text: v.notes.length ? "依據：" + v.notes.join("、") : "國際資料不足" }),
+        el("p", { class: "explain", text: "這是「今天開盤大概的氣氛」，不是預測收盤漲跌。" }))));
   }
 
   const r = d.regime;
   if (r && r.ok) {
     app.append(card("大盤狀態", "bull_bear",
       el("div", { class: "big " + r.tone, text: r.label }),
-      el("p", { class: "explain", text: r.desc }),
-      el("p", { class: "muted num", text: `加權 ${fmt(r.close, 0)}｜200 日均線 ${fmt(r.ma200, 0)}｜距一年高點 ${pct(r.from_high)}` })));
+      el("p", { class: "muted num", text: `加權 ${fmt(r.close, 0)}｜200 日均線 ${fmt(r.ma200, 0)}｜距一年高點 ${pct(r.from_high)}` }),
+      fold("這代表什麼", el("p", { class: "explain", text: r.desc }))));
   }
 
   const f = d.futures;
@@ -162,7 +170,8 @@ function render(d) {
 
 function pastBlock(h) {
   return el("details", { class: "past" },
-    el("summary", { text: "要抱多久？" + h.verdict }),
+    el("summary", { text: "要抱多久？" }),
+    el("p", { text: h.verdict }),
     el("p", { class: "muted", text: h.title }),
     el("div", { class: "scroll" }, el("table", { class: "num" },
       el("thead", {}, el("tr", {}, ...h.columns.map((c) => el("th", { text: c })))),
@@ -176,26 +185,28 @@ function renderPicks(d) {
   const box = $("picks");
   box.replaceChildren(
     el("p", { class: "muted", text: `${d.session}掃描｜資料日 ${d.data_date}｜分析成交最熱的 ${d.analysed} 檔` }),
-    el("p", { class: "explain", text: "這是照固定規則篩出的觀察名單，不是買賣建議。只看股價、成交量、法人，不看新聞、沒用 AI。" }),
-    d.headline ? el("p", { class: "warn", text: d.headline }) : null,
-    el("details", { class: "card" },
-      el("summary", { text: "這份名單怎麼挑的？" }),
-      ...(d.method || []).map((t) => el("p", { class: "muted", text: t }))));
+    fold("怎麼挑的？（不是買賣建議）",
+      el("p", { class: "explain", text: "這是照固定規則篩出的研究清單，不是買賣建議。只看股價、成交量、法人，不看新聞、沒用 AI。" }),
+      ...(d.method || []).map((t) => el("p", { class: "muted", text: t }))),
+    d.headline ? fold("⚠ 過去回算：沒有比隨便挑一天買好", el("p", { class: "warn", text: d.headline })) : el("span"));
   for (const list of d.lists) {
     const rows = list.items.map((p) => el("div", {},
       el("div", { class: "row" },
         el("strong", { text: `${p.id}　${p.name}` }),
         el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　${pct(p.chg_pct)}` })),
-      ...p.reasons.map((t) => el("div", { class: "muted", text: "✔ " + t })),
-      ...p.risks.map((t) => el("div", { class: "warn", text: "⚠ " + t })),
-      p.rank_note ? el("div", { class: "muted rank", text: p.rank_note }) : null,
-      p.plan ? el("div", { class: "rank", text: "理由失效：" + p.plan.exit }) : null,
+      p.plan ? el("div", { class: "muted num", text: `理由失效價 ${fmt(p.plan.exit_price)}` }) : null,
+      el("div", { class: "folds" },
+        fold("上榜理由", ...p.reasons.map((t) => el("div", { class: "muted", text: "✔ " + t })),
+          p.rank_note ? el("div", { class: "muted rank", text: p.rank_note }) : null,
+          p.plan ? el("div", { class: "muted rank", text: "理由失效：" + p.plan.exit }) : null),
+        p.risks.length ? fold(`⚠ 風險 ${p.risks.length} 項`, ...p.risks.map((t) => el("div", { class: "warn", text: t }))) : null),
       el("div", { class: "chips" },
         el("button", { type: "button", text: "看分析 →", click: () => openStock(p.id) }),
         el("button", { type: "button", text: "模擬買進 →", click: () => openPaper(p.id) }))));
     box.append(el("section", { class: "card" },
-      el("h2", { text: list.title }), el("p", { class: "muted", text: list.rule }),
-      list.watch ? el("p", { text: "觀察期：" + list.watch }) : null,
+      el("h2", { text: list.title }),
+      fold("篩選條件與觀察期", el("p", { class: "muted", text: list.rule }),
+        list.watch ? el("p", { class: "muted", text: "觀察期：" + list.watch }) : null),
       list.history ? pastBlock(list.history) : null,
       rows.length ? el("div", { class: "list" }, ...rows) : el("p", { class: "muted", text: "目前沒有符合條件的股票。" })));
   }
@@ -222,7 +233,8 @@ function renderEvents(d) {
     el("div", { class: "row" },
       el("strong", { text: (e.cat === "exdiv" && mine.has(e.symbol) ? "★ " : "") + e.title }),
       el("span", { class: "muted num", text: e.date.slice(5) })),
-    el("div", { class: "muted", text: `${e.label}｜${e.note}` })));
+    (e.note || "").length > 18 ? fold(e.label, el("div", { class: "muted", text: e.note }))
+      : el("div", { class: "muted", text: `${e.label}｜${e.note}` })));
   $("events").replaceChildren(el("section", { class: "card" },
     el("h2", { text: `接下來 ${d.days} 天` }), filters,
     rows.length ? el("div", { class: "list" }, ...rows) : el("p", { class: "muted", text: "沒有符合篩選的事件。" })));
@@ -235,9 +247,11 @@ function renderTracking(t) {
     el("tbody", {}, ...rows.map((r) => el("tr", {}, ...r.map((c) => el("td", { text: c })))))));
   const body = [el("h2", { text: "績效追蹤：這些名單後來怎麼了" })];
   if (!t.count) {
-    body.push(el("p", { class: "muted", text: "還沒有紀錄。網站從今天起每個交易日收盤後記下名單，滿 5 個交易日後開始看得到結果。" }));
+    body.push(el("p", { class: "muted", text: "還沒有紀錄。" }),
+      fold("什麼時候會有？", el("p", { class: "muted", text: "每個交易日收盤後記下當天的推薦個股，滿 5 個交易日後開始看得到結果。" })));
   } else {
-    body.push(el("p", { class: "muted", text: `${t.since} 起共 ${t.days} 天、${t.count} 筆，其中 ${t.matured} 筆滿 5 個交易日。算法：名單隔天開盤買、持有 N 天收盤賣，扣手續費與證交稅。${t.matured < 30 ? "樣本少於 30 筆時，數字參考價值很低。" : ""}` }));
+    body.push(el("p", { class: "muted", text: `${t.since} 起 ${t.count} 筆，${t.matured} 筆滿 5 個交易日` }),
+      fold("怎麼算的？", el("p", { class: "muted", text: `推薦隔天開盤買、持有 N 天收盤賣，扣手續費與證交稅。${t.matured < 30 ? "樣本少於 30 筆時，數字參考價值很低。" : ""}` })));
     if (t.summary.length) {
       body.push(tbl(["名單", "持有", "筆數", "賺錢比例", "中位數", "比大盤"],
         t.summary.map((s) => [s.title, s.horizon + " 天", String(s.n), (s.win * 100).toFixed(0) + "%", pctOr(s.median), pctOr(s.excess)])));
@@ -259,19 +273,23 @@ async function loadExtra(id, file, draw) {
   }
 }
 
-function showTab(name) {
+const tabFromHash = () => (document.querySelector(`nav button[data-tab="${location.hash.slice(1)}"]`) ? location.hash.slice(1) : "app");
+
+// remember：寫進瀏覽紀錄（返回鍵回上一頁、重新載入後停在同一頁）
+function showTab(name, remember = true) {
+  if (remember && name !== tabFromHash()) history.pushState(null, "", name === "app" ? location.pathname : "#" + name);
   for (const btn of document.querySelectorAll("nav button")) {
     const on = btn.dataset.tab === name;
     btn.setAttribute("aria-pressed", String(on));
     $(btn.dataset.tab).hidden = !on;
-    if (on && btn.parentElement.scrollWidth > btn.parentElement.clientWidth) btn.scrollIntoView({ inline: "center", block: "nearest" });
+    if (on) $("pageName").textContent = btn.textContent;
   }
   $("tracking").hidden = name !== "picks";
   $("updated").hidden = !["app", "picks", "events"].includes(name);   // 那是每日資料檔的時間，只跟這三頁有關
   if (name === "events" && eventData) renderEvents(eventData);    // 持股可能改過
   if (tabHooks[name]) tabHooks[name]();
 }
-for (const btn of document.querySelectorAll("nav button")) btn.addEventListener("click", () => showTab(btn.dataset.tab));
+for (const btn of document.querySelectorAll("nav button")) btn.addEventListener("click", () => { showTab(btn.dataset.tab); window.scrollTo(0, 0); });
 
 async function load() {
   await loadGlossary();                       // 先載名詞，各頁畫面上的「?」才會出現
@@ -301,6 +319,8 @@ $("themeBtn").addEventListener("click", () => {
 });
 // 從背景切回來時重抓（手機 PWA 常常好幾天沒有真的關掉）
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 applySettings();
-window.addEventListener("DOMContentLoaded", load);          // 等其他 .js 都載完
+window.addEventListener("DOMContentLoaded", () => {         // 等其他 .js 都載完
+  load();
+  if (tabFromHash() !== "app") showTab(tabFromHash(), false);
+});

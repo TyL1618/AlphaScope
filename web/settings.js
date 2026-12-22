@@ -28,7 +28,7 @@ async function telegramSend(text) {
 
 async function telegramDigest(msg) {
   const res = await fetch("data/picks.json", { cache: "no-cache" });
-  if (!res.ok) throw new Error("今天的名單還沒準備好");
+  if (!res.ok) throw new Error("今天的推薦個股還沒準備好");
   const picks = await res.text();
   let report = null;
   statusNode = msg;
@@ -42,7 +42,7 @@ async function telegramDigest(msg) {
 
 function telegramCard() {
   const s = getSettings();
-  const msg = el("p", { class: "muted", text: "步驟：Telegram 找 @BotFather → /newbot → 複製 token 貼上 → 對你的新機器人傳任意訊息 → 按「幫我找」。" });
+  const msg = el("p", { class: "muted" });
   const input = (key, type, placeholder) => el("input", { type, value: s[key] || "", placeholder, autocomplete: "off",
     change: (e) => saveSettings({ [key]: e.target.value.trim() }) });
   const chat = input("tgChat", "text", "按「幫我找」自動填");
@@ -66,9 +66,10 @@ function telegramCard() {
         return `找到了：${last.title || last.first_name || last.username || "未命名"}（${last.id}）`;
       }),
       act("傳測試訊息", async () => { await telegramSend("AlphaScope 測試訊息：推播設定成功。"); return "已送出，看一下 Telegram。"; }),
-      act("傳今天的名單", async () => { await telegramDigest(msg); return "已送出，看一下 Telegram。"; })),
+      act("傳今天的推薦", async () => { await telegramDigest(msg); return "已送出，看一下 Telegram。"; })),
     msg,
-    el("p", { class: "muted", text: "網頁關掉後沒辦法自動推播；要自動的話用桌面版（程式開著），或由網站管理者設定排程推播公開名單。" }));
+    fold("怎麼設定？", el("p", { class: "muted", text: "Telegram 找 @BotFather → /newbot → 複製 token 貼上 → 對你的新機器人傳任意訊息 → 按「幫我找」。" }),
+      el("p", { class: "muted", text: "網頁關掉後沒辦法自動推播；要自動的話用桌面版（程式開著），或由網站管理者設定排程推播公開名單。" })));
 }
 
 function exportAll() {
@@ -121,18 +122,18 @@ function initSettings() {
       row("整股最低手續費（元）", num("min_fee", 0, 100, 1)),
       row("零股最低手續費（元）", num("odd_min_fee", 0, 100, 1)),
       row("滑價（%）", num("slippage", 0, 1, 0.01)),
-      el("p", { class: "explain", text: "手續費牌價 0.1425%，多數網路券商有折扣（2.8 折就填 2.8）。滑價是「想買 100 元、實際成交 100.05 元」的那點差距。證交稅固定：股票 0.3%、ETF 0.1%。" })),
+      fold("這些怎麼填？", el("p", { class: "explain", text: "手續費牌價 0.1425%，多數網路券商有折扣（2.8 折就填 2.8）。滑價是「想買 100 元、實際成交 100.05 元」的那點差距。證交稅固定：股票 0.3%、ETF 0.1%。" }))),
     el("section", { class: "card form" }, el("h2", { text: "資料來源" }),
       row("FinMind token", token),
-      el("p", { class: "muted", text: "不填也能用。查很多檔時若出現「額度用完」，到 finmindtrade.com 免費註冊取得 token 貼上即可提高額度。token 只存在這台裝置、只會傳給 FinMind。" })),
+      fold("要填嗎？", el("p", { class: "muted", text: "不填也能用。查很多檔時若出現「額度用完」，到 finmindtrade.com 免費註冊取得 token 貼上即可提高額度。token 只存在這台裝置、只會傳給 FinMind。" }))),
     telegramCard(),
     el("section", { class: "card" }, el("h2", { text: "換裝置 / 備份" }),
-      el("p", { class: "muted", text: "網頁版沒有帳號，持股、模擬帳戶、積木策略和設定只存在這台裝置。要搬到別台：在這裡匯出，到另一台匯入。桌面版的「持股體檢」和「模擬交易」也能匯入這個檔。" }),
+      fold("怎麼搬到別台？", el("p", { class: "muted", text: "網頁版沒有帳號，持股、模擬帳戶、積木策略和設定只存在這台裝置。要搬到別台：在這裡匯出，到另一台匯入。桌面版的「持股體檢」和「模擬交易」也能匯入這個檔。" })),
       el("div", { class: "chips" },
         el("button", { type: "button", text: "匯出全部資料", click: exportAll }),
         el("button", { type: "button", text: "匯入全部資料", click: () => pickFile(importAll) }))),
-    el("p", { class: "muted", text: "所有分析都是用歷史資料算出的參考值，不保證未來結果；投資決定與盈虧由自己負責。" }),
-    el("p", { class: "muted", text: "使用的開源元件：Pyodide（MPL-2.0）、NumPy（BSD）。" }));
+    fold("聲明與開源元件", el("p", { class: "muted", text: "所有分析都是用歷史資料算出的參考值，不保證未來結果；投資決定與盈虧由自己負責。" }),
+      el("p", { class: "muted", text: "使用的開源元件：Pyodide（MPL-2.0）、NumPy（BSD）。" })));
 }
 
 tabHooks.settings = () => { startEngine(); initSettings(); };

@@ -20,8 +20,8 @@ function termNode(t, open) {
   const links = (t.related || []).map(termById).filter(Boolean)
     .map((r) => el("button", { type: "button", text: r.name, click: () => showTerm(r.id) }));
   const node = el("details", { class: "term", id: "term-" + t.id },
-    el("summary", {}, el("strong", { text: t.name }), t.en && t.en !== t.name ? el("span", { class: "muted", text: "　" + t.en }) : null,
-      el("div", { class: "muted", text: t.short })),
+    el("summary", {}, el("strong", { text: t.name }), t.en && t.en !== t.name ? el("span", { class: "muted", text: "　" + t.en }) : null),
+    el("p", { text: t.short }),
     section("生活比喻", t.analogy), section("說明", t.detail), section("怎麼看", t.howto), section("常見誤會", t.pitfall),
     links.length ? el("div", { class: "chips links" }, el("span", { class: "muted", text: "延伸：" }), ...links) : null);
   node.open = !!open;
@@ -40,7 +40,7 @@ function drawGlossary(focus) {
 
 function initGlossary() {
   $("glossary").replaceChildren(
-    el("p", { class: "muted", text: `共 ${book.terms.length} 個名詞，每個都有一句話解釋、生活比喻、怎麼看、常見誤會。` }),
+    el("p", { class: "muted", text: `共 ${book.terms.length} 個名詞` }),
     el("input", { type: "search", id: "glossarySearch", class: "wide-input", placeholder: "搜尋：例如 本益比、RSI、回撤、ETF…", input: () => drawGlossary() }),
     el("div", { id: "glossaryList" }));
   drawGlossary();

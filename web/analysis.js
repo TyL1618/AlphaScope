@@ -212,7 +212,8 @@ function renderStock(d) {
       el("div", { class: "right num " + tone(s.change) },
         el("div", { class: "price", text: fmt(s.close) }),
         el("div", { text: `${signed(s.change)}（${pct(s.change_pct)}）` }))),
-    el("div", { class: "muted", text: `收盤資料 ${s.date}（沒有盤中價）｜共 ${fmt(d.bars, 0)} 個交易日，${d.first_date} 起` }),
+    el("div", { class: "muted", text: `收盤資料 ${s.date}` }),
+    fold("資料範圍", el("div", { class: "muted", text: `沒有盤中價。共 ${fmt(d.bars, 0)} 個交易日，${d.first_date} 起。` })),
     el("div", { class: "chips" },
       el("button", { type: "button", text: "用這支去試算 →", click: () => openCalc(d.sid) }),
       el("button", { type: "button", text: "模擬買進 →", click: () => openPaper(d.sid) })));
@@ -250,7 +251,7 @@ function renderStock(d) {
     el("h2", {}, h.title, help(h.terms[0])),
     el("div", { class: "big num " + h.tone, text: h.value }),
     el("div", { class: h.tone, text: h.headline }),
-    el("p", { class: "muted", text: h.detail })));
+    fold("白話說明", el("p", { class: "muted", text: h.detail }))));
 
   // 相似歷史情境
   const analogBox = el("div");
@@ -265,9 +266,10 @@ function renderStock(d) {
         tile("常見範圍 P10 ~ P90", "percentile", `${pc(a.p10)} ~ ${pc(a.p90)}`, "10 次裡大約 8 次"),
         tile("跟隨便挑一天比", "benchmark", pc(a.edge), "中位數差距", tone(a.edge))),
       histChart(a.hist, [{ v: 0, color: "--muted" }, { v: a.median, color: "--accent" }]),
-      el("p", { class: "explain", text: `現在的狀態：近 5 日 ${pc(f.r5)}、近 20 日 ${pc(f.r20)}、近 60 日 ${pc(f.r60)}，距季線 ${pc(f.ma60_gap)}，距一年高點 ${pc(f.from_high)}。` }),
-      el("p", { text: `找到 ${a.count} 個最像的歷史日子，它們之後 ${a.span}：${share(a.win_rate)} 上漲，中位數 ${pc(a.median)}。${a.verdict}` }),
-      el("p", { class: "muted", text: "柱狀 = 相似情境的結果分布；虛線框 = 隨便挑一天。樣本只有幾十個，請當參考。" }));
+      fold("結論與圖的看法",
+        el("p", { text: `找到 ${a.count} 個最像的歷史日子，它們之後 ${a.span}：${share(a.win_rate)} 上漲，中位數 ${pc(a.median)}。${a.verdict}` }),
+        el("p", { class: "muted", text: `現在的狀態：近 5 日 ${pc(f.r5)}、近 20 日 ${pc(f.r20)}、近 60 日 ${pc(f.r60)}，距季線 ${pc(f.ma60_gap)}，距一年高點 ${pc(f.from_high)}。` }),
+        el("p", { class: "muted", text: "柱狀 = 相似情境的結果分布；虛線框 = 隨便挑一天。樣本只有幾十個，請當參考。" })));
   };
   const analog = el("section", { class: "card wide" }, el("h2", {}, "相似歷史情境：往後看", help("analog")),
     chips([[5, "1 週"], [20, "1 個月"], [60, "3 個月"], [120, "半年"]], 20, drawAnalog), analogBox);
@@ -285,15 +287,16 @@ function reachCards(d) {
   const draw = (days) => {
     const r = data.rows.find((x) => x.days === days) || data.rows[0];
     box.replaceChildren(
-      el("p", { class: "muted", text: "「碰到」＝期間內曾經到過這個價。「賣了賺 / 平均」＝一到價就賣（沒到就期滿賣），賺錢的比例與平均報酬。" }),
       el("h2", { text: "漲到" }),
       table(["漲幅", "價位", "碰到", "賣了賺", "平均"], r.up.map((x) =>
         [["+" + share(x.pct), "up"], fmt(x.price), share(x.prob), share(x.win), [pc(x.mean), tone(x.mean)]])),
-      el("p", { class: "muted", text: `對照：抱著不設目標、${r.label}後賣，賺錢比例 ${share(r.hold.win)}、平均 ${pc(r.hold.mean)}。` }),
-      el("p", { text: r.verdict }),
+      el("p", { class: "muted", text: `抱到期不設目標：賺錢 ${share(r.hold.win)}、平均 ${pc(r.hold.mean)}` }),
       el("h2", { text: "跌到" }),
       table(["跌幅", "價位", "碰到機率"], r.down.map((x) => [["-" + share(x.pct), "down"], fmt(x.price), share(x.prob)])),
-      el("p", { class: "muted", text: data.note }));
+      fold("怎麼看這兩張表",
+        el("p", { class: "muted", text: "「碰到」＝期間內曾經到過這個價。「賣了賺 / 平均」＝一到價就賣（沒到就期滿賣），賺錢的比例與平均報酬。各列機率不能相加。" }),
+        el("p", { text: r.verdict }),
+        el("p", { class: "muted", text: data.note })));
   };
   const node = el("section", { class: "card wide" }, el("h2", {}, "買進後碰到各價位的機率"),
     chips(data.rows.map((r) => [r.days, r.label + "內"]), 15, draw), box);
@@ -310,14 +313,14 @@ function fundamentalCards(d) {
       el("p", { text: `本益比 ${val.per.toFixed(1)} 倍（比近一年 ${p(val.per_pct)} 的日子貴）` }),
       el("p", { text: `股價淨值比 ${val.pbr.toFixed(2)}（百分位 ${p(val.pbr_pct)}）` }),
       el("p", { text: `殖利率 ${share(val.yield, 2)}（百分位 ${p(val.yield_pct)}）` }),
-      el("p", { class: "muted", text: `百分位越高 = 越貴（殖利率越高 = 越便宜）。資料日 ${val.date}` })));
+      fold("怎麼看", el("p", { class: "muted", text: `百分位越高 = 越貴（殖利率越高 = 越便宜）。資料日 ${val.date}` }))));
   }
   if (mg.date) {
     cards.push(card("融資融券", "margin",
       el("p", { class: "num", text: `融資餘額 ${fmt(mg.margin, 0)} 張（${mg.since.slice(5)} 以來 ${signed(mg.margin_chg, 0)}）` }),
       el("p", { class: "num", text: `融券餘額 ${fmt(mg.short, 0)} 張（${signed(mg.short_chg, 0)}）` }),
       el("p", { class: "num", text: `券資比 ${share(mg.short_ratio, 1)}｜融資使用率 ${share(mg.usage, 1)}` }),
-      el("p", { class: "muted", text: "融資大增 = 散戶借錢買變多，過熱時要小心。" })));
+      fold("怎麼看", el("p", { class: "muted", text: "融資大增 = 散戶借錢買變多，過熱時要小心。" }))));
   }
   const inst = d.inst;
   if (inst.table.length) {
@@ -381,7 +384,7 @@ function initCalc() {
     row("股利自動再投入", reinvest), row("手續費幾折（10 = 原價）", fields.discount),
     row("預測未來（年）", fields.future), row("壓力測試持有（年）", fields.hold),
     run, el("p", { id: "calcMsg", class: "muted" }),
-    el("p", { class: "muted", text: "定期定額最適合長期向上的大盤型 ETF（例如 0050、006208）。個股可能長期下跌，定期定額一樣會虧。" }));
+    fold("適合買什麼？", el("p", { class: "muted", text: "定期定額最適合長期向上的大盤型 ETF（例如 0050、006208）。個股可能長期下跌，定期定額一樣會虧。" })));
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -430,7 +433,7 @@ function renderCalc(d) {
         { name: "累計投入本金", y: past.invested, color: "--amber", dash: true }],
       readout: (i) => `${past.dates[i]}　價值 ${money(past.value[i])}　投入 ${money(past.invested[i])}`,
     }),
-    el("p", { class: "explain", text: `如果你從 ${past.start} 開始買 ${name}（${how}），到 ${past.end} 總共投入 ${fmt(past.total_in, 0)} 元，現在價值 ${fmt(past.final, 0)} 元。過程中最慘的時候帳面是 ${pc(past.worst_gain)}——撐不撐得過那段時間，才是長期投資真正的關卡。` }))];
+    fold("白話解讀", el("p", { class: "explain", text: `如果你從 ${past.start} 開始買 ${name}（${how}），到 ${past.end} 總共投入 ${fmt(past.total_in, 0)} 元，現在價值 ${fmt(past.final, 0)} 元。過程中最慘的時候帳面是 ${pc(past.worst_gain)}——撐不撐得過那段時間，才是長期投資真正的關卡。` })))];
 
   const f = d.future;
   if (f.ok) {
@@ -448,7 +451,7 @@ function renderCalc(d) {
         bands: [{ lo: f.bands[5], hi: f.bands[95], alpha: 0.08 }, { lo: f.bands[25], hi: f.bands[75], alpha: 0.18 }],
         readout: (i) => `${x[i]}　P10 ${money(f.bands[10][i])}　P50 ${money(f.bands[50][i])}　P90 ${money(f.bands[90][i])}`,
       }),
-      el("p", { class: "explain", text: `用 ${name} 過去 ${f.sample_years.toFixed(0)} 年的漲跌「性格」（年化約 ${pc(f.hist_cagr)}、波動度 ${share(f.hist_vol)}）隨機拼出 1,000 種走法。重點不是 P90 有多好，而是 P10 你能不能接受。這是模擬，不是預言。` })));
+      fold("白話解讀", el("p", { class: "explain", text: `用 ${name} 過去 ${f.sample_years.toFixed(0)} 年的漲跌「性格」（年化約 ${pc(f.hist_cagr)}、波動度 ${share(f.hist_vol)}）隨機拼出 1,000 種走法。重點不是 P90 有多好，而是 P10 你能不能接受。這是模擬，不是預言。` }))));
   } else {
     cards.push(card("未來可能範圍", "monte_carlo", el("p", { class: "muted", text: f.reason })));
   }
@@ -464,7 +467,7 @@ function renderCalc(d) {
         tile("最幸運的開始", "rolling", pc(s.best), `從 ${s.best_start}`, tone(s.best)),
         tile("期滿仍賠錢", "rolling", share(s.loss_prob), `持有 ${s.hold} 年後`, s.loss_prob > 0.2 ? "down" : "")),
       histChart(s.hist, [{ v: 0, color: "--muted" }, { v: s.median, color: "--accent" }]),
-      el("p", { class: "explain", text: `把歷史上每一天都當成開始日，${how2}、持有 ${s.hold} 年的總報酬分布。${compare}` })));
+      fold("白話解讀", el("p", { class: "explain", text: `把歷史上每一天都當成開始日，${how2}、持有 ${s.hold} 年的總報酬分布。${compare}` }))));
   } else {
     cards.push(card("歷史壓力測試", "rolling", el("p", { class: "muted", text: s.reason })));
   }

@@ -81,3 +81,22 @@ def test_picks_and_events_payloads(tmp_path, monkeypatch, capsys):
 
     export_web.optional(tmp_path, "picks.json", boom)        # 失敗只警告
     assert not (tmp_path / "picks.json").exists() and "WARN" in capsys.readouterr().out
+
+
+def test_every_script_is_cached_for_offline():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    sw = (WEB / "sw.js").read_text(encoding="utf-8")
+    for script in re.findall(r'<script src="([^"]+)"', html):
+        assert f'"{script}"' in sw, script
+
+
+def test_version_changes_only_with_code(tmp_path, monkeypatch):
+    (tmp_path / "web" / "data").mkdir(parents=True)
+    (tmp_path / "web" / "app.js").write_text("a", encoding="utf-8")
+    monkeypatch.setattr(export_web, "ROOT", tmp_path)
+    monkeypatch.setattr(export_web, "BUNDLE", [])
+    first = export_web.build_version()
+    (tmp_path / "web" / "data" / "picks.json").write_text("new data", encoding="utf-8")
+    assert export_web.build_version() == first           # 每天的資料不算新版
+    (tmp_path / "web" / "app.js").write_text("b", encoding="utf-8")
+    assert export_web.build_version() != first

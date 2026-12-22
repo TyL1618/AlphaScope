@@ -75,7 +75,7 @@ function renderPortfolio(a) {
 
   const warnings = a.warnings.map((w) => el("div", { class: "card" },
     el("div", {}, el("span", { class: LEVEL[w.level][1], text: LEVEL[w.level][0] + "　" }), el("strong", { text: w.title }), help(w.term)),
-    el("p", { class: "muted", text: w.text })));
+    fold("說明", el("p", { class: "muted", text: w.text }))));
 
   const body = [card("持股明細", "concentration", el("div", { class: "list" }, ...rows)), tiles(...t), ...warnings,
     card("產業分布", null, table(["產業", "占比"], a.industries.map(([n, w]) => [n, share(w, 1)])))];
@@ -118,7 +118,7 @@ function initPortfolio() {
           runPortfolio();
         } catch (e) { $("portfolioMsg").textContent = e.message; }
       }) })),
-    el("p", { class: "muted", text: "持股只存在這台裝置的瀏覽器裡，不會上傳。備份檔跟桌面版通用。" }));
+    fold("資料存在哪？", el("p", { class: "muted", text: "持股只存在這台裝置的瀏覽器裡，不會上傳。備份檔跟桌面版通用。" })));
   $("portfolio").replaceChildren(el("p", { id: "portfolioMsg", class: "warn" }), form, el("div", { id: "portfolioBody" }));
 }
 

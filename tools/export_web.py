@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -176,6 +177,15 @@ def build_bundle(out_dir: Path) -> Path:
     return p
 
 
+def build_version() -> dict:
+    """網頁版靠這個知道要不要自動重新載入：只看程式（網頁外殼＋計算模組），每天更新資料不算新版。"""
+    files = sorted(p for p in (ROOT / "web").rglob("*") if p.is_file() and "data" not in p.relative_to(ROOT / "web").parts)
+    digest_ = hashlib.sha1()
+    for p in files + [ROOT / name for name in BUNDLE]:
+        digest_.update(p.relative_to(ROOT).as_posix().encode() + b"\0" + p.read_bytes())
+    return {"code": digest_.hexdigest()[:16]}
+
+
 def build_symbols(rows: list[dict]) -> list[list[str]]:
     """股票清單壓成 [代號, 名稱, 市場, 產業]，只留上市櫃與興櫃。"""
     if len(rows) < 500:
@@ -212,6 +222,7 @@ def main(argv: list[str]) -> int:
     print(f"{p}  ({p.stat().st_size / 1024:.1f} KB)  {payload['generated_at']}")
     print(build_bundle(out))
     write(build_glossary(), out, "glossary.json")
+    write(build_version(), out, "version.json")
     optional(out, "symbols.json", lambda: build_symbols(sources.parse_stock_info(
         sources.finmind("TaiwanStockInfo", token=os.environ.get("FINMIND_TOKEN") or None))))
     log = previous_log(out, os.environ.get("SITE_URL", ""))

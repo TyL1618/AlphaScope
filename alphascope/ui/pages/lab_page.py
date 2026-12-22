@@ -1,4 +1,4 @@
-"""策略實驗室：選模板 -> 自動長出參數欄位 -> 回測 -> 防呆警報（隨機對照、樣本外、參數熱圖）。"""
+"""策略回測：選模板 -> 自動長出參數欄位 -> 回測 -> 防呆警報（隨機對照、樣本外、參數熱圖）。"""
 from __future__ import annotations
 
 import copy
@@ -60,7 +60,7 @@ class LabPage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(22, 16, 22, 16)
         outer.setSpacing(10)
-        outer.addWidget(W.PageHeader("策略實驗室", "用過去的資料測試一套買賣規則，並自動檢查「好看的結果是不是只是運氣」。"))
+        outer.addWidget(W.PageHeader("策略回測", "用過去的資料測試一套買賣規則，並自動檢查「好看的結果是不是只是運氣」。"))
         body = QHBoxLayout()
         body.setSpacing(14)
         outer.addLayout(body, 1)
