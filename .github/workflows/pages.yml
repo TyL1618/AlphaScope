@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.retry.outputs.page_url || steps.deploy.outputs.page_url }}
     env:
       TZ: Asia/Taipei
     steps:
@@ -47,4 +47,11 @@ jobs:
         with:
           path: web
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # GitHub 偶爾回報「找不到剛上傳的 github-pages 檔案」：等一下再部署一次，第二次還失敗才算失敗
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 90
+      - id: retry
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
