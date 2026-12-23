@@ -13,6 +13,8 @@ from alphascope.analysis import indicators as ind
 VOL_WINDOW = 250          # 波動、相關、beta 用最近約一年
 HISTORY_WINDOW = 1250     # 最大回撤、最慘一個月用最近約五年（以共同有資料的期間為準）
 MARKET_SHOCK = -0.20
+MA_EXIT = 60              # 跌破這條均線就提醒
+LOSS_ALERT = -0.10        # 帳面虧損超過這個就提醒
 
 
 def _returns(dates, tri) -> dict[str, float]:
@@ -40,7 +42,8 @@ def analyse(holdings: list[dict], bench=None) -> dict:
         positions.append({"symbol": h["symbol"], "name": h["name"], "industry": h.get("industry") or "其他",
                           "shares": h["shares"], "price": price, "value": float(v), "weight": float(weight),
                           "gain_pct": price / cost - 1 if cost else None,
-                          "gain": (price - cost) * h["shares"] if cost else None})
+                          "gain": (price - cost) * h["shares"] if cost else None,
+                          "below_ma60": len(h["pd"]) >= MA_EXIT and price < float(np.mean(h["pd"].close[-MA_EXIT:]))})
     industries: dict[str, float] = {}
     for p in positions:
         industries[p["industry"]] = industries.get(p["industry"], 0.0) + p["weight"]
@@ -96,6 +99,15 @@ def warnings(a: dict) -> list[dict]:
         return []
     out = []
     top = a["positions"][0]
+    names = lambda items: "、".join(f"{p['symbol']} {p['name']}" for p in items)
+    below = [p for p in a["positions"] if p.get("below_ma60")]
+    if below:
+        out.append({"level": "warn", "term": "ma", "title": "跌破季線",
+                    "text": f"{names(below)} 收盤在 {MA_EXIT} 日均線之下。如果當初是看它走勢向上才買，理由已經不在。"})
+    losing = [p for p in a["positions"] if p["gain_pct"] is not None and p["gain_pct"] <= LOSS_ALERT]
+    if losing:
+        out.append({"level": "bad", "term": "stop_loss", "title": "虧損超過 10%",
+                    "text": f"{names(losing)}。回頭確認當初買進的理由還在不在。"})
     if a["top_weight"] >= 0.4:
         out.append({"level": "bad", "term": "concentration", "title": "單一持股太重",
                     "text": f"{top['symbol']} {top['name']} 佔了 {a['top_weight']:.0%}。它出事，整個組合就出事。"})

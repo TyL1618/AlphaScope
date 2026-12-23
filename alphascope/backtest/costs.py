@@ -63,6 +63,17 @@ class CostModel:
             n -= 1
         return max(0, n)
 
+    def position(self, budget: float, price: float, exit_price: float | None = None, kind: str = "stock") -> dict:
+        """這筆預算能買幾股、花多少；如果跌到 exit_price 賣掉，約賠多少（含手續費、稅、滑價）。"""
+        shares = self.max_shares(budget, price)
+        amount = shares * self.buy_price(price)
+        cost = amount + self.fee(amount, shares)
+        loss = None
+        if shares and exit_price and exit_price < price:
+            back = shares * self.sell_price(exit_price)
+            loss = cost - (back - self.fee(back, shares) - self.tax(back, kind))
+        return {"shares": shares, "cost": cost, "loss": loss}
+
     def round_trip_rate(self, kind: str) -> float:
         """一買一賣大約吃掉幾 %（不含最低手續費），給快速回測與說明用。"""
         tax = self.tax_etf if kind == "etf" else self.tax_stock

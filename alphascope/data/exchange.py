@@ -18,6 +18,10 @@ TPEX_INSTI = "https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading"
 TWSE_EXDIV = "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"
 TPEX_EXDIV = "https://www.tpex.org.tw/openapi/v1/tpex_exright_prepost"
 TWSE_HOLIDAY = "https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule"
+TWSE_PUNISH = "https://openapi.twse.com.tw/v1/announcement/punish"                  # 處置股
+TPEX_PUNISH = "https://www.tpex.org.tw/openapi/v1/tpex_disposal_information"
+TWSE_ALTERED = "https://openapi.twse.com.tw/v1/exchangeReport/TWT85U"               # 變更交易（全額交割）
+TPEX_ALTERED = "https://www.tpex.org.tw/openapi/v1/tpex_cmode"
 
 COMMON_STOCK = re.compile(r"[1-9]\d{3}")      # 四碼、非 0 開頭：普通股（排除 ETF、權證、特別股）
 
@@ -151,7 +155,42 @@ def parse_holidays(rows: list[dict]) -> list[dict]:
     return out
 
 
+def parse_disposition(rows: list[dict], today: str) -> dict[str, str]:
+    """處置股公告 → {代號: 原因}；處置期間已經結束的不算。兩個交易所欄位名不同。"""
+    out = {}
+    for r in rows:
+        sid = str(r.get("Code") or r.get("SecuritiesCompanyCode") or "").strip()
+        days = re.findall(r"\d{3}/?\d{2}/?\d{2}", str(r.get("DispositionPeriod", "")))
+        if COMMON_STOCK.fullmatch(sid) and days and roc_date(days[-1]) >= today:
+            out[sid] = "處置股（限制交易中）"
+    return out
+
+
+def parse_altered(rows: list[dict]) -> dict[str, str]:
+    """變更交易方法（全額交割、停止買賣）清單 → {代號: 原因}。這類公司多半有財務問題。"""
+    out = {}
+    for r in rows:
+        sid = str(r.get("Code") or r.get("SecuritiesCompanyCode") or "").strip()
+        if COMMON_STOCK.fullmatch(sid):
+            out[sid] = "變更交易（全額交割等，下市風險高）"
+    return out
+
+
 # ───────────────── 抓取 ─────────────────
+def trading_warnings(today: str) -> tuple[dict[str, str], list[str]]:
+    """不該推薦的股票 → ({代號: 原因}, 抓失敗的訊息)。"""
+    out: dict[str, str] = {}
+    errors: list[str] = []
+    for url, parse in ((TWSE_PUNISH, parse_disposition), (TPEX_PUNISH, parse_disposition),
+                       (TWSE_ALTERED, parse_altered), (TPEX_ALTERED, parse_altered)):
+        try:
+            rows = get_json(url, timeout=30)
+            out.update(parse(rows, today) if parse is parse_disposition else parse(rows))
+        except NetError as e:
+            errors.append(str(e))
+    return out, errors
+
+
 def market_snapshot() -> list[dict]:
     """上市＋上櫃普通股最近一個交易日的行情。兩邊都失敗才丟 NetError。"""
     out, errors = [], []

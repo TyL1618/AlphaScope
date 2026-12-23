@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 from alphascope.analysis import screener
-from alphascope.data import exchange, revenue, sources
+from alphascope.data import earnings, exchange, revenue, sources
 from alphascope.data.net import NetError
 from alphascope.data.service import now_tpe
 
@@ -39,7 +39,7 @@ def is_complete(data_date: str, now: dt.datetime | None = None) -> bool:
 
 def needs_rescan(scan: dict | None, now: dt.datetime | None = None) -> bool:
     """盤前 / 盤中 / 盤後各掃一次；盤中每 30 分鐘更新；週末沿用上次。"""
-    if not scan or "rules" not in scan:      # 舊版程式留下的結果（還沒有營收條件）
+    if not scan or "top" not in scan.get("lists", {}):      # 舊版程式留下的結果（還沒有推薦排行）
         return True
     now = now or now_tpe()
     if now.weekday() >= 5:
@@ -87,6 +87,12 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
     progress("抓全市場行情…")
     snapshot = exchange.market_snapshot()
     universe = pick_universe(snapshot, size)
+
+    progress("查處置股與全額交割股…")
+    blocked, warn_errors = exchange.trading_warnings(now_tpe().date().isoformat())
+    errors += warn_errors
+    excluded = [{"id": s["id"], "name": s["name"], "why": blocked[s["id"]]} for s in universe if s["id"] in blocked]
+    universe = [s for s in universe if s["id"] not in blocked]
 
     progress(f"抓 {len(universe)} 檔的一年日 K…")
     syms = {s["id"]: sources.yahoo_symbol(s["id"], s["market"]) for s in universe}
@@ -137,11 +143,20 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
         month, yoy = None, None                       # 抓不到就照舊規則挑，畫面與紀錄都會標明
         errors.append(str(e))
 
+    progress("抓季報 EPS…")
+    try:
+        eps_season, eps = earnings.latest(data_date)
+    except NetError as e:
+        eps_season, eps = None, None                  # 抓不到：排名少一項，其他照常
+        errors.append(str(e))
+
     lists = screener.screen(universe, {k: (h["close"], h["volume"]) for k, h in hist.items()},
-                            inst, inst_days, vals, revenue=yoy)
+                            inst, inst_days, vals, revenue=yoy, eps=eps)
     rules = dict(screener.RULES, **({} if yoy is not None else {"trend": "v1"}))
     now = now_tpe()
     return {"scanned_at": now.isoformat(timespec="minutes"), "session": session_name(now),
             "data_date": data_date, "complete": is_complete(data_date, now),
             "market_total": len(snapshot), "universe": len(universe), "analysed": len(hist), "lists": lists, "rules": rules, "revenue_month": month,
+            "eps_season": eps_season,
+            "excluded": excluded, "warnings_ok": not warn_errors,
             "errors": errors}

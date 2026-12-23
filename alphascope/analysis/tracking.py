@@ -8,7 +8,7 @@ import datetime as dt
 
 import numpy as np
 
-from alphascope.analysis.screener import OLD_TREND
+from alphascope.analysis.screener import OLD_TREND, TRACKED
 
 HORIZONS = (5, 20, 60)
 ROUND_TRIP_COST = 0.001425 * 2 + 0.003      # 手續費（未打折）買賣各一次 + 股票證交稅
@@ -68,5 +68,5 @@ def append_log(log: list[dict], scan: dict) -> list[dict]:
         rules = scan.get("rules", {})
         log += [{"data_date": scan["data_date"], "list": key, "symbol": p["id"], "name": p["name"],
                  "market": p["market"], "price": p["close"], "rules": rules.get(key, "v1")}
-                for key, items in scan["lists"].items() for p in items]
+                for key, items in scan["lists"].items() for p in items[:TRACKED.get(key)]]
     return log

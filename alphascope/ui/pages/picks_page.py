@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 
 from PyQt6.QtCore import QTimer, Qt
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QTabWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QPushButton, QSizePolicy, QTabWidget, QVBoxLayout, QWidget
 
 from alphascope import daily
 from alphascope.analysis import market as mk
@@ -14,6 +14,7 @@ from alphascope.data.service import now_tpe
 from alphascope.theme import Colors, change_color, register_themed
 from alphascope.ui import notify
 from alphascope.ui import widgets as W
+from alphascope.ui.pages.calc_page import money_spin
 from alphascope.ui.pages.stock_page import cell, table
 from alphascope.ui.worker import run_async
 from app_paths import log_error
@@ -23,31 +24,54 @@ TERMS = {"trend": "trend", "pullback": "mean_reversion", "breakout": "breakout"}
 
 
 class PickRow(QFrame):
-    def __init__(self, pick: dict, go):
+    def __init__(self, pick: dict, go, costs, budget: float, rank: int | None = None):
         super().__init__()
         self.setObjectName("card")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 8, 10, 8)
         lay.setSpacing(3)
         head = QHBoxLayout()
-        head.addWidget(W.label(f"{pick['id']}　{pick['name']}", bold=True))
+        head.addWidget(W.label((f"第 {rank} 名　" if rank else "") + f"{pick['id']}　{pick['name']}", bold=True))
         head.addStretch(1)
         price = W.label(f"{pick['close']:,.2f}　{pick['chg_pct']:+.2%}", mono=True, bold=True)
         register_themed(price, lambda v=pick["chg_pct"]: f"color: {change_color(v)};")
         head.addWidget(price)
         lay.addLayout(head)
-        lay.addWidget(W.label("為什麼上榜", "muted", bold=True))
+        if rank:
+            lay.addWidget(W.label("型態：" + "、".join(pick.get("kinds", [])), "muted", wrap=True))
+        self.pick = pick
+        self.size = W.label("", "secondary", wrap=True, bold=True)
+        lay.addWidget(self.size)
+        self.set_budget(costs, budget)
+        self.more = QWidget()
+        body = QVBoxLayout(self.more)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(3)
+        body.addWidget(W.label("為什麼上榜", "muted", bold=True))
         for text in pick["reasons"]:
-            lay.addWidget(W.label("✔ " + text, "secondary", wrap=True))
+            body.addWidget(W.label("✔ " + text, "secondary", wrap=True))
         for text in pick["risks"]:
             warn = W.label("⚠ " + text, wrap=True)
             register_themed(warn, lambda: f"color: {Colors.WARNING};")
-            lay.addWidget(warn)
+            body.addWidget(warn)
         if pick.get("rank_note"):
-            lay.addWidget(W.label(pick["rank_note"], "muted", wrap=True))
+            body.addWidget(W.label(pick["rank_note"], "muted", wrap=True))
         if pick.get("plan"):
-            lay.addWidget(W.label("什麼情況理由失效", "muted", bold=True))
-            lay.addWidget(W.label(pick["plan"]["exit"], "secondary", wrap=True))
+            body.addWidget(W.label("什麼情況理由失效", "muted", bold=True))
+            body.addWidget(W.label(pick["plan"]["exit"], "secondary", wrap=True))
+        fold = QPushButton()
+        fold.setProperty("cls", "ghost")
+        fold.setCheckable(True)
+        tail = f"（風險 {len(pick['risks'])} 項）" if pick["risks"] else ""
+
+        def show(on: bool):
+            fold.setText(("▾ " if on else "▸ ") + "理由與風險" + tail)
+            self.more.setVisible(on)
+
+        fold.toggled.connect(show)
+        lay.addWidget(fold, 0, Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self.more)
+        show(False)
         row = QHBoxLayout()
         row.addStretch(1)
         btn = QPushButton("看分析 →")
@@ -59,6 +83,17 @@ class PickRow(QFrame):
         row.addWidget(sim)
         row.addWidget(btn)
         lay.addLayout(row)
+
+    def set_budget(self, costs, budget: float):
+        exit_price = (self.pick.get("plan") or {}).get("exit_price")
+        p = costs.position(budget, self.pick["close"], exit_price)
+        if not p["shares"]:
+            text = "這個預算買不到 1 股"
+        else:
+            text = f"可買 {p['shares']:,} 股（約 {p['cost']:,.0f} 元）"
+            if p["loss"] is not None:
+                text += f"，跌到失效價約賠 {p['loss']:,.0f} 元"
+        self.size.setText(text)
 
 
 class PicksPage(QWidget):
@@ -77,6 +112,11 @@ class PicksPage(QWidget):
         bar = QHBoxLayout()
         self.info = W.label("尚未掃描", "secondary", wrap=True)
         bar.addWidget(self.info, 1)
+        bar.addWidget(W.label("一筆預算", "secondary"))
+        self.budget = money_spin(float(ctx.cfg.get("budget", 10000)), 1000)
+        self.budget.setFixedWidth(150)
+        self.budget.valueChanged.connect(self._budget_changed)
+        bar.addWidget(self.budget)
         self.btn = QPushButton("重新掃描")
         self.btn.setProperty("cls", "primary")
         self.btn.clicked.connect(lambda: self.run_scan())
@@ -105,15 +145,25 @@ class PicksPage(QWidget):
         self._toggle_method(False)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._build_lists(), "觀察名單")
+        self.tabs.addTab(self._build_top(), "推薦排行")
+        self.tabs.addTab(self._build_lists(), "依型態分類")
         self.tabs.addTab(self._build_history(), "要抱多久？")
         track = self._build_track()
         self.tabs.addTab(track, "績效追蹤")
         self.tabs.currentChanged.connect(lambda _i: self.tabs.currentWidget() is track and self.load_tracking())
+        self.tabs.currentChanged.connect(lambda _i: self._fit_tabs())
+        self._fit_tabs()
         lay.addWidget(self.tabs, 1)
 
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.auto_scan)
+
+    def _fit_tabs(self):
+        """高度只跟目前這個分頁走，不然短的分頁下面會拖一大塊空白。"""
+        for i in range(self.tabs.count()):
+            policy = QSizePolicy.Policy.Preferred if i == self.tabs.currentIndex() else QSizePolicy.Policy.Ignored
+            self.tabs.widget(i).setSizePolicy(QSizePolicy.Policy.Preferred, policy)
+            self.tabs.widget(i).updateGeometry()
 
     # ───── 篩選方式說明 ─────
     def _set_method(self, scan: dict):
@@ -122,10 +172,32 @@ class PicksPage(QWidget):
         self.method.setVisible(self.method_btn.isChecked())
 
     def _toggle_method(self, on: bool):
-        self.method_btn.setText(("▾ " if on else "▸ ") + "這份名單怎麼挑的？（看股價、量、月營收；不看新聞、沒用 AI）")
+        self.method_btn.setText(("▾ " if on else "▸ ") + "這份名單怎麼挑的？（看股價、量、月營收、EPS；不看新聞、沒用 AI）")
         self.method.setVisible(on)
 
+    def _budget_changed(self, value: float):
+        self.ctx.cfg["budget"] = value
+        self.ctx.save()
+        for row in self.findChildren(PickRow):
+            row.set_budget(self.ctx.costs(), value)
+
     # ───── 版面 ─────
+    def _build_top(self) -> QWidget:
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setSpacing(8)
+        v.addWidget(W.label(screener.TOP_RULE, "secondary", wrap=True))
+        warn = W.label(screener.TOP_HISTORY, wrap=True)
+        register_themed(warn, lambda: f"color: {Colors.WARNING};")
+        v.addWidget(warn)
+        self.top_grid = QGridLayout()
+        self.top_grid.setSpacing(8)
+        for col in (0, 1):
+            self.top_grid.setColumnStretch(col, 1)
+        v.addLayout(self.top_grid)
+        v.addStretch(1)
+        return w
+
     def _build_lists(self) -> QWidget:
         w = QWidget()
         h = QHBoxLayout(w)
@@ -225,7 +297,7 @@ class PicksPage(QWidget):
             return
         self._busy = True
         self.btn.setEnabled(False)
-        self.info.setText("掃描中，大約需要一分鐘…（抓全市場行情、150 檔日 K、三大法人）")
+        self.info.setText("掃描中，大約需要一分鐘…（抓全市場行情、150 檔日 K、三大法人、營收與 EPS）")
         run_async(self, self._work, on_done=self._done, on_error=self._fail, key="scan")
 
     def _work(self):
@@ -261,9 +333,21 @@ class PicksPage(QWidget):
             "名單以最近一個收盤日為準")
         self.info.setText(f"{scan['session']}掃描｜{at:%m/%d %H:%M}｜資料日 {scan['data_date']}｜"
                           f"分析 {scan['analysed']} 檔｜{note}")
+        dropped = scan.get("excluded") or []
+        if dropped:
+            self.info.setText(self.info.text() + f"｜已剔除處置／全額交割股 {len(dropped)} 檔")
+        if scan.get("warnings_ok") is False:
+            self.info.setText(self.info.text() + "｜⚠ 處置股清單沒抓齊，請自行確認")
         bear = scan.get("regime") == "空頭"
         self.banner.setText("大盤目前偏空：順勢和突破型態失敗的機率比平常高，寧可少做。" if bear else "")
         self.banner.setVisible(bear)
+        W.clear_layout(self.top_grid)
+        top = scan["lists"].get("top", [])
+        if not top:
+            self.top_grid.addWidget(W.label("今天沒有符合條件的股票。", "muted", wrap=True), 0, 0)
+        for n, pick in enumerate(top):
+            row = PickRow(pick, self.ctx.go, self.ctx.costs(), self.budget.value(), rank=n + 1)
+            self.top_grid.addWidget(row, n // 2, n % 2, Qt.AlignmentFlag.AlignTop)
         for key, col in self.columns.items():
             W.clear_layout(col)
             items = scan["lists"].get(key, [])
@@ -272,7 +356,7 @@ class PicksPage(QWidget):
             if not items:
                 col.addWidget(W.label("今天沒有符合條件的股票。沒有機會也是一種訊息，不用硬找。", "muted", wrap=True))
             for pick in items:
-                col.addWidget(PickRow(pick, self.ctx.go))
+                col.addWidget(PickRow(pick, self.ctx.go, self.ctx.costs(), self.budget.value()))
 
     # ───── 績效追蹤 ─────
     def load_tracking(self):

@@ -5,6 +5,7 @@ import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from alphascope.analysis.screener import TRACKED
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS holdings (symbol TEXT PRIMARY KEY, shares REAL NOT NULL, cost REAL);
@@ -54,7 +55,7 @@ class UserData:
             rules = scan.get("rules", {})
             rows = [(scan["data_date"], key, p["id"], p["name"], p["market"], p["close"],
                      json.dumps(p["reasons"], ensure_ascii=False), rules.get(key, "v1"))
-                    for key, items in scan["lists"].items() for p in items]
+                    for key, items in scan["lists"].items() for p in items[:TRACKED.get(key)]]
             c.executemany("INSERT OR IGNORE INTO picks(data_date,list,symbol,name,market,price,reasons,rules) "
                           "VALUES (?,?,?,?,?,?,?,?)", rows)
             return len(rows)

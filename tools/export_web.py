@@ -93,7 +93,10 @@ def build_picks(scan: dict) -> dict:
     return clean({"headline": replay.headline(history),
                   **{k: scan[k] for k in ("scanned_at", "session", "data_date", "analysed")},
                   "method": screener.method_steps(scan.get("market_total"), scan.get("universe", daily.UNIVERSE_SIZE)),
-                  "lists": [{"key": k, "title": title, "items": scan["lists"].get(k, []),
+                  "excluded": len(scan.get("excluded") or []), "warnings_ok": scan.get("warnings_ok", True),
+                  "lists": [{"key": "top", "title": screener.TOP_TITLE, "items": scan["lists"].get("top", []),
+                             "rule": screener.TOP_RULE, "note": screener.TOP_HISTORY, "watch": "", "history": None}]
+                           + [{"key": k, "title": title, "items": scan["lists"].get(k, []),
                              "rule": ("⚠ 這次抓不到月營收，以下沒有套用營收條件（舊規則）。" if k == "trend"
                                       and scan.get("rules", {}).get(k) == "v1" else "") + rule,
                              "watch": screener.PLANS[k][0], "history": replay.summary(history, k)}

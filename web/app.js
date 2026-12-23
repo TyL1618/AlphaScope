@@ -181,20 +181,65 @@ function pastBlock(h) {
     el("p", { class: "muted", text: h.note }));
 }
 
+// 跟 CostModel.position（alphascope/backtest/costs.py）同一套算法：改一邊要改另一邊
+function position(budget, price, exitPrice) {
+  const s = getSettings();
+  const slip = s.slippage / 100, rate = 0.001425 * s.discount / 10;
+  const fee = (amount, n) => Math.floor(Math.max(amount * rate, n >= 1000 ? s.min_fee : s.odd_min_fee));
+  const buy = price * (1 + slip);
+  let n = Math.max(0, Math.floor(budget / (buy * (1 + rate))));
+  while (n > 0 && n * buy + fee(n * buy, n) > budget) n -= 1;
+  const cost = n ? n * buy + fee(n * buy, n) : 0;
+  let loss = null;
+  if (n && exitPrice && exitPrice < price) {
+    const back = n * exitPrice * (1 - slip);
+    loss = cost - (back - fee(back, n) - Math.floor(back * 0.003));
+  }
+  return { shares: n, cost, loss };
+}
+
+const getBudget = () => Number(localStorage.getItem("budget") || 10000);
+
+function sizeText(price, exitPrice) {
+  const p = position(getBudget(), price, exitPrice);
+  if (!p.shares) return "這個預算買不到 1 股";
+  const money = (v) => Math.round(v).toLocaleString("en-US");
+  return `可買 ${p.shares.toLocaleString("en-US")} 股（約 ${money(p.cost)} 元）` +
+    (p.loss === null ? "" : `，跌到失效價約賠 ${money(p.loss)} 元`);
+}
+
 function renderPicks(d) {
   const box = $("picks");
+  const sizes = [];
+  const budget = el("input", { type: "number", min: 0, step: 1000, inputmode: "numeric", value: getBudget() });
+  budget.addEventListener("input", () => {
+    localStorage.setItem("budget", budget.value || "0");
+    for (const [node, price, exitPrice] of sizes) node.textContent = sizeText(price, exitPrice);
+  });
+  const sizeLine = (p) => {
+    const exitPrice = p.plan ? p.plan.exit_price : null;
+    const node = el("div", { class: "size num", text: sizeText(p.close, exitPrice) });
+    sizes.push([node, p.close, exitPrice]);
+    return node;
+  };
   box.replaceChildren(
-    el("p", { class: "muted", text: `${d.session}掃描｜資料日 ${d.data_date}｜分析成交最熱的 ${d.analysed} 檔` }),
+    el("p", { class: "muted", text: `${d.session}掃描｜資料日 ${d.data_date}｜分析成交最熱的 ${d.analysed} 檔` +
+      (d.excluded ? `｜剔除處置／全額交割股 ${d.excluded} 檔` : "") }),
+    d.warnings_ok === false ? el("p", { class: "warn", text: "⚠ 處置股清單沒抓齊，請自行確認" }) : el("span"),
     fold("怎麼挑的？（不是買賣建議）",
-      el("p", { class: "explain", text: "這是照固定規則篩出的研究清單，不是買賣建議。只看股價、成交量、月營收，不看新聞、沒用 AI。" }),
+      el("p", { class: "explain", text: "這是照固定規則篩出的研究清單，不是買賣建議。看股價、成交量、月營收、EPS，不看新聞、沒用 AI。" }),
       ...(d.method || []).map((t) => el("p", { class: "muted", text: t }))),
-    d.headline ? fold("⚠ 過去回算：沒有比隨便挑一天買好", el("p", { class: "warn", text: d.headline })) : el("span"));
+    d.headline ? fold("⚠ 過去回算：沒有比隨便挑一天買好", el("p", { class: "warn", text: d.headline })) : el("span"),
+    el("label", { class: "budget" }, el("span", { text: "一筆預算（元）" }), budget));
   for (const list of d.lists) {
-    const rows = list.items.map((p) => el("div", {},
+    const ranked = list.key === "top";
+    const rows = list.items.map((p, n) => el("div", {},
       el("div", { class: "row" },
-        el("strong", { text: `${p.id}　${p.name}` }),
+        el("strong", { text: (ranked ? `${n + 1}. ` : "") + `${p.id}　${p.name}` }),
         el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　${pct(p.chg_pct)}` })),
       p.plan ? el("div", { class: "muted num", text: `理由失效價 ${fmt(p.plan.exit_price)}` }) : null,
+      sizeLine(p),
+      ranked && p.kinds ? el("div", { class: "muted", text: "型態：" + p.kinds.join("、") }) : null,
       el("div", { class: "folds" },
         fold("上榜理由", ...p.reasons.map((t) => el("div", { class: "muted", text: "✔ " + t })),
           p.rank_note ? el("div", { class: "muted rank", text: p.rank_note }) : null,
@@ -205,10 +250,13 @@ function renderPicks(d) {
         el("button", { type: "button", text: "模擬買進 →", click: () => openPaper(p.id) }))));
     box.append(el("section", { class: "card" },
       el("h2", { text: list.title }),
-      fold("篩選條件與觀察期", el("p", { class: "muted", text: list.rule }),
+      fold(ranked ? "怎麼排的、過去表現" : "篩選條件與觀察期",
+        list.note ? el("p", { class: "warn", text: list.note }) : null, el("p", { class: "muted", text: list.rule }),
         list.watch ? el("p", { class: "muted", text: "觀察期：" + list.watch }) : null),
       list.history ? pastBlock(list.history) : null,
-      rows.length ? el("div", { class: "list" }, ...rows) : el("p", { class: "muted", text: "目前沒有符合條件的股票。" })));
+      !rows.length ? el("p", { class: "muted", text: "目前沒有符合條件的股票。" })
+        : ranked ? el("div", { class: "list" }, ...rows)
+          : fold(`看 ${rows.length} 檔`, el("div", { class: "list" }, ...rows))));
   }
 }
 

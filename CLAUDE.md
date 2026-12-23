@@ -36,7 +36,7 @@
 - 分頁名稱四個字；網頁版的次要說明用 `fold()` 收合，不要攤開長段文字。
 - 網頁版靠 `data/version.json` 自動更新、`sw.js` 先連網：不要改回快取優先；新增 `web/*.js` 要加進 `sw.js` 的 `SHELL`。
 - Telegram token 在網址裡：錯誤訊息、log、備份檔都不可以帶到 token。
-- 網頁版的分析走 `alphascope/webapi.py`：不要在 JavaScript 重寫計算；新依賴模組要加進 `tools/export_web.py` 的 `BUNDLE`。
+- 網頁版的分析走 `alphascope/webapi.py`：不要在 JavaScript 重寫計算（唯一例外：`app.js` 的 `position()`，有測試比對）；新依賴模組要加進 `tools/export_web.py` 的 `BUNDLE`。
 - 不做放空 / 槓桿 / 當沖；畫面只描述歷史統計，不下「買 / 賣」指令。
 - 名單規則（screener 的 LISTS / features / match / 排序）一改就把 `screener.RULES` 裡那份清單的版本 +1（舊版要對照就像 `trend_v1` 另外記）；新條件先用 `tools/experiment_rules.py` 比過再說。
 

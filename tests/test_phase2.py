@@ -85,10 +85,10 @@ def test_session_and_rescan_rules():
     assert not daily.is_complete("2026-12-21", mon(10))
     assert daily.is_complete("2026-12-21", mon(15))
     assert daily.is_complete("2026-12-18", mon(8))
-    scan = {"scanned_at": mon(8).isoformat(), "session": "盤前", "complete": True, "rules": {}}
+    scan = {"scanned_at": mon(8).isoformat(), "session": "盤前", "complete": True, "rules": {}, "lists": {"top": []}}
     assert not daily.needs_rescan(scan, mon(8, 50))
     assert daily.needs_rescan(scan, mon(9, 30))                     # 換場次
-    scan = {"scanned_at": mon(10).isoformat(), "session": "盤中", "complete": False, "rules": {}}
+    scan = {"scanned_at": mon(10).isoformat(), "session": "盤中", "complete": False, "rules": {}, "lists": {"top": []}}
     assert not daily.needs_rescan(scan, mon(10, 20)) and daily.needs_rescan(scan, mon(10, 40))
     sat = dt.datetime(2026, 12, 26, 10, tzinfo=TPE)
     assert not daily.needs_rescan(scan, sat) and daily.needs_rescan(None, sat)
@@ -179,6 +179,6 @@ def test_picks_explain_why_with_real_numbers():
                           {"A": (500_000, 0)}, {"A": 5}, {})
     pick = out["breakout"][0]
     assert any("3.0 倍" in r for r in pick["reasons"]) and any("外資近 5 日買超 500 張" in r for r in pick["reasons"])
-    assert "量比" in pick["rank_note"] and "加 0.1" not in pick["rank_note"]
+    assert "綜合分" in pick["rank_note"] and "放量創新高" in out["top"][0]["kinds"] and out["top"][0]["rank"] == 1
     steps = screener.method_steps(1900, 150)
     assert any("不讀新聞" in x for x in steps) and any("1,900 檔" in x for x in steps)

@@ -141,9 +141,9 @@ def test_trend_needs_revenue_growth_and_old_rule_is_kept_aside():
 
     scan = {"complete": True, "data_date": "2026-12-23", "lists": lists, "rules": screener.RULES}
     log = tracking.append_log([], scan)
-    assert {(r["list"], r["rules"]) for r in log} == {("trend", "v3"), ("trend_v1", "v1")}
+    assert {(r["list"], r["rules"]) for r in log} == {("trend", "v4"), ("top", "v1"), ("trend_v1", "v1")}
     old = {"data_date": "2026-12-22", "list": "trend", "symbol": "1101", "market": "twse", "rules": "v1"}
-    assert {r["list"] for r in tracking.evaluate(log + [old], {}, None)} == {"trend", "trend_v1"}
+    assert {r["list"] for r in tracking.evaluate(log + [old], {}, None)} == {"trend", "top", "trend_v1"}
     assert tracking.evaluate([old], {}, None)[0]["list"] == "trend_v1"
     assert all(k in screener.TITLES for k in lists)
 
@@ -170,13 +170,16 @@ def test_full_scan_applies_revenue_and_survives_its_failure(monkeypatch):
     hist = {"dates": days, "open": close, "close": close, "volume": np.full(200, 1e6)}
     rows = [{"id": s, "name": s, "market": "twse", "close": 100.0, "value": 2e8} for s in ("1101", "1102")]
     monkeypatch.setattr(exchange, "market_snapshot", lambda: rows)
+    monkeypatch.setattr(exchange, "trading_warnings", lambda today: ({}, []))
+    from alphascope.data import earnings
+    monkeypatch.setattr(earnings, "latest", lambda day: ("2026Q3", {"1101": (2.0, 0.5), "1102": (-1.0, -2.0)}))
     monkeypatch.setattr(daily, "fetch_histories", lambda syms: {s: hist for s in syms})
     for name in ("institutional_twse", "institutional_tpex", "valuations"):
         monkeypatch.setattr(exchange, name, lambda *a: {})
 
     monkeypatch.setattr(revenue, "latest", lambda day: ("2026/11", {"1101": 8.0, "1102": -8.0}))
     scan = daily.run_scan()
-    assert scan["rules"]["trend"] == "v3" and scan["revenue_month"] == "2026/11"
+    assert scan["rules"]["trend"] == "v4" and scan["revenue_month"] == "2026/11"
     assert [p["id"] for p in scan["lists"]["trend"]] == ["1101"] and len(scan["lists"]["trend_v1"]) == 2
     assert not daily.needs_rescan(scan, daily.dt.datetime.fromisoformat(scan["scanned_at"]))
 
@@ -187,7 +190,7 @@ def test_full_scan_applies_revenue_and_survives_its_failure(monkeypatch):
     scan = daily.run_scan()
     assert scan["rules"]["trend"] == "v1" and len(scan["lists"]["trend"]) == 2 and "trend_v1" not in scan["lists"]
     assert "連線失敗" in scan["errors"]
-    assert daily.needs_rescan({k: v for k, v in scan.items() if k != "rules"})
+    assert daily.needs_rescan({**scan, "lists": {}})                       # 沒有排行的舊結果要重掃
 
 
 def test_institutional_experiment_helpers():
@@ -202,3 +205,95 @@ def test_institutional_experiment_helpers():
     buy = ei.buying({"2026-01-02": day(900, 50), "2026-01-05": day(-100, -5)})
     assert buy("1101", "2026-01-05") and not buy("6488", "2026-01-05")      # 上市看 5 日合計、上櫃只看當天
     assert not buy("9999", "2026-01-05") and not buy("1101", "2025-12-31")
+
+
+def test_factor_parsers_do_not_peek_ahead():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import experiment_rank as er
+    import fetch_factors as ff
+
+    html = "<tr><td>2330</td><td>a</td><td>1</td><td>2</td><td>3</td><td>8.70</td></tr><tr><td>1101</td><td>b</td></tr>"
+    assert ff.parse_eps(html) == {"2330": 8.7}
+    row = ["2330", "x", "1", "2", "3", "29,269", "29,198"]
+    assert ff.rows_margin_twse({"stat": "OK", "tables": [{"data": [row]}]}) == {"2330": 29198.0}
+    at = er.eps_growth([("2023-05-16", 2023, 1, {"1101": 1.0}), ("2024-05-16", 2024, 1, {"1101": 1.5})])
+    assert at("1101", "2024-05-15") == (1.0, None) and at("1101", "2024-05-16") == (1.5, 0.5)
+    chg = er.margin_change({"d1": {"1101": 1000}, "d2": {"1101": 1200}}, days=1)
+    assert abs(chg("1101", "d2") - 0.2) < 1e-9 and chg("1101", "d1") is None
+
+
+def test_dangerous_and_illiquid_stocks_are_left_out():
+    from alphascope.analysis import screener
+    from alphascope.data import exchange
+
+    punish = [{"Code": "1101", "DispositionPeriod": "115/12/21～115/12/28"},
+              {"SecuritiesCompanyCode": "4198", "DispositionPeriod": "1151201~1151208"},
+              {"Code": "059664", "DispositionPeriod": "115/12/21～115/12/28"}]
+    assert list(exchange.parse_disposition(punish, "2026-12-23")) == ["1101"]
+    assert list(exchange.parse_altered([{"Code": "1213"}, {"SecuritiesCompanyCode": "2067"}])) == ["1213", "2067"]
+    close = 100 * np.cumprod(np.tile([1.012, 0.996], 100))
+    stocks = [{"id": s, "name": s, "market": "twse"} for s in ("1101", "1102")]
+    spike = np.full(200, 1e4)
+    spike[-1] = 5e6                                              # 只有今天爆量
+    out = screener.screen(stocks, {"1101": (close, np.full(200, 1e6)), "1102": (close, spike / 10)}, {}, {}, {})
+    assert [p["id"] for p in out["trend"]] == ["1101"]
+
+
+def test_position_size_and_exit_warnings():
+    from alphascope.analysis import portfolio
+    from alphascope.backtest.costs import CostModel
+    from alphascope.data.prices import PriceData
+
+    cm = CostModel()
+    p = cm.position(10_000, 100, 90)
+    assert p["shares"] == 99 and p["cost"] <= 10_000 and 990 < p["loss"] < 1100
+    assert cm.position(50, 100)["shares"] == 0 and cm.position(10_000, 100, 120)["loss"] is None
+
+    n = 100
+    close = np.concatenate([np.full(70, 100.0), np.linspace(99, 80, 30)])
+    dates = [str(d) for d in np.arange(np.datetime64("2026-01-01"), np.datetime64("2026-01-01") + n)]
+    pd = PriceData("1101", dates, close, close, close, close, np.full(n, 1e6))
+    a = portfolio.analyse([{"symbol": "1101", "name": "甲", "shares": 100, "cost": 100, "pd": pd}])
+    titles = [w["title"] for w in portfolio.warnings(a)]
+    assert "跌破季線" in titles and "虧損超過 10%" in titles
+
+
+def test_composite_ranking_and_earnings_dates():
+    from alphascope.analysis import screener
+    from alphascope.data import earnings
+
+    rows = {"穩": {"vol": 0.2, "value": 9e9, "yoy": 30.0, "eps_ratio": 0.02},
+            "中": {"vol": 0.4, "value": 5e9, "yoy": 10.0, "eps_ratio": 0.0},
+            "差": {"vol": 0.9, "value": 1e8, "yoy": None, "eps_ratio": None}}
+    score = screener.composite(rows)
+    assert score["穩"] == 1.0 and score["穩"] > score["中"] > score["差"] == 0.0
+    assert screener.composite({"x": rows["差"]}) == {"x": 1.0}
+    assert earnings.latest_season("2026-11-14") == (2026, 2) and earnings.latest_season("2026-11-15") == (2026, 3)
+    assert earnings.latest_season("2027-03-31") == (2026, 3) and earnings.latest_season("2027-04-01") == (2026, 4)
+
+
+def test_web_position_matches_python():
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    import pytest
+
+    from alphascope.backtest.costs import CostModel
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("沒有 node")
+    src = (Path(__file__).resolve().parent.parent / "web" / "app.js").read_text(encoding="utf-8")
+    code = src[src.index("function position("):src.index("const getBudget")]
+    cases = [(10000, 100, 90), (10000, 23.45, 20.1), (500000, 612, 540), (50, 100, 90)]
+    script = ("const getSettings = () => ({discount: 10, min_fee: 20, odd_min_fee: 1, slippage: 0.05});" + code +
+              f"console.log(JSON.stringify({json.dumps(cases)}.map((c) => position(...c))));")
+    web = json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout)
+    for case, got in zip(cases, web):
+        want = CostModel().position(*case)
+        assert got["shares"] == want["shares"] and got["cost"] == pytest.approx(want["cost"])
+        assert got["loss"] == (None if want["loss"] is None else pytest.approx(want["loss"]))

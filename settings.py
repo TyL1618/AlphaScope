@@ -23,6 +23,7 @@ DEFAULTS = {
     "telegram_portfolio": False,  # 推播附上持股提醒
     "telegram_last": "",        # 最後一次自動推播的資料日
     "last_symbol": "0050",
+    "budget": 10000,            # 推薦個股用：一筆打算投入多少
     "window": None,             # [x, y, w, h]
     "launch_count": 0,
 }

@@ -144,7 +144,7 @@ def test_tracking_log_and_export():
     days = [f"2026-03-{d:02d}" for d in range(2, 12)]
     hist = {"dates": days, "open": np.arange(100, 110.0), "close": np.arange(100, 110.0), "volume": np.ones(10)}
     out = export_web.build_tracking(log, fetch=lambda syms: {s: hist for s in syms})
-    assert out["count"] == 1 and out["matured"] == 1 and out["summary"][0]["title"] == "趨勢偏強 v1"
+    assert out["count"] == 1 and out["matured"] == 1 and out["summary"][0]["title"] == "趨勢偏強（舊版）"
     assert export_web.build_tracking([])["count"] == 0
 
 

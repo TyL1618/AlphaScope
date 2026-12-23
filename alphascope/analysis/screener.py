@@ -21,11 +21,19 @@ PLANS = {
     "breakout": ("短期型，突破後 1～4 週最關鍵", "突破價（前 60 日最高收盤）"),
 }
 # 各清單目前的規則版本：條件或排序一改就要 +1，追蹤紀錄才不會把新舊成績混在一起
-RULES = {"trend": "v3", "pullback": "v2", "breakout": "v2"}
+RULES = {"trend": "v4", "pullback": "v3", "breakout": "v3", "top": "v1"}
 OLD_TREND = "trend_v1"      # 趨勢偏強的舊規則（不看營收）：不上畫面，只記錄下來跟新規則對照
-TITLES = {"trend": "趨勢偏強 v3", "pullback": "多頭中回檔", "breakout": "放量創新高", OLD_TREND: "趨勢偏強 v1"}
+TITLES = {"top": "推薦排行前 5", "trend": "趨勢偏強", "pullback": "多頭中回檔", "breakout": "放量創新高",
+          OLD_TREND: "趨勢偏強（舊版）"}
 MIN_BARS = 130
+MIN_VALUE20 = 1e8           # 20 日平均成交值低於這個不推薦：平常沒量，想賣可能賣不掉
 PICKS_PER_LIST = 8
+TOP_SIZE = 10               # 推薦排行列幾檔
+TRACKED = {"top": 5}        # 追蹤紀錄只記排行前幾名（回算裡表現最好的取法）
+TOP_TITLE = "推薦排行"
+TOP_RULE = "三種型態符合的股票合在一起，照綜合分數排：波動小、成交熱絡、營收年增高、EPS 比去年同期成長多。"
+TOP_HISTORY = ("回算（2023～2026、抱 20 天、扣成本）：只買前 5 名，比大盤的中位數 -1.9%（不排名是 -3.1%），"
+               "平均報酬 +2.1%（不排名 +0.5%）。仍然沒有贏大盤；這個排法是用同一份資料挑出來的，實際多半再差一些。")
 
 
 def features(close, volume) -> dict | None:
@@ -78,6 +86,12 @@ def plan(key: str, f: dict) -> dict:
             "exit": f"收盤跌破 {level:,.2f} 元（{what}，比現價低 {1 - level / f['close']:.1%}），上榜理由就不成立了"}
 
 
+def value20(close, volume) -> float:
+    """近 20 天平均每天成交多少元。"""
+    c, v = np.asarray(close, float)[-20:], np.asarray(volume, float)[-20:]
+    return float(np.nanmean(c * v)) if len(c) else 0.0
+
+
 def allowed(key: str, yoy: float | None) -> bool:
     """股價型態以外的條件。yoy：最新月營收年增率（%），查不到是 None。"""
     return key != "trend" or (yoy is not None and yoy > 0)
@@ -121,15 +135,33 @@ def rank_note(key: str, f: dict) -> str:
     return text
 
 
+def composite(rows: dict[str, dict]) -> dict[str, float]:
+    """{代號: {vol, value, yoy, eps_ratio}} → {代號: 0～1 綜合分數}。
+
+    每一項算「贏過多少比例的其他候選股」再平均；沒資料的那項算最低。tools/experiment_rank.py 回算過。
+    """
+    ids = list(rows)
+    if len(ids) == 1:
+        return {ids[0]: 1.0}
+    total = dict.fromkeys(ids, 0.0)
+    keys = (("vol", -1), ("value", 1), ("yoy", 1), ("eps_ratio", 1))
+    for name, sign in keys:
+        values = np.array([-np.inf if rows[i][name] is None else sign * rows[i][name] for i in ids], float)
+        for sid, v in zip(ids, values):
+            total[sid] += float(np.sum(values < v)) / max(1, len(ids) - 1) / len(keys)
+    return total
+
+
 def method_steps(market_total: int | None, universe: int) -> list[str]:
     """「這份名單怎麼挑出來的」——桌面版與手機版共用同一份說明。"""
     total = f"{market_total:,} 檔" if market_total else "全部"
     return [
-        "挑股只看股價、成交量、月營收（只有趨勢偏強用）。三大法人買賣超列出來參考，不影響排名。不讀新聞，也沒有使用 AI。",
+        "挑股看股價、成交量、月營收；排名再加上波動大小與 EPS。三大法人買賣超列出來參考，不影響排名。不讀新聞，也沒有使用 AI。",
         f"第一步：上市櫃普通股 {total}，只留股價 10 元以上、單日成交金額 1 億元以上的。",
         f"第二步：依成交金額取前 {universe} 檔。冷門股不在掃描範圍。",
         "第三步：抓每檔一年的日 K。半年內有單日漲跌超過 11% 的（資料錯誤或減資、分割）整檔剔除。",
-        f"第四步：套三種型態的條件，符合的依分數排序，每類最多列 {PICKS_PER_LIST} 檔。",
+        f"第四步：剔除處置股、全額交割股，以及 20 日平均成交值不到 1 億元的。",
+        f"第五步：套三種型態的條件，符合的照綜合分數排序。{TOP_RULE}",
         "限制：利多利空消息、財報內容、產業變化都不在判斷範圍，上榜前後請自己查一下這家公司最近發生什麼事。",
     ]
 
@@ -153,21 +185,27 @@ def risks(f: dict, val: dict | None, inst: tuple[float, float] | None) -> list[s
 
 def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tuple], inst_days: dict[str, int],
            valuations: dict[str, dict], per_list: int = PICKS_PER_LIST,
-           revenue: dict[str, float] | None = None) -> dict[str, list[dict]]:
+           revenue: dict[str, float] | None = None,
+           eps: dict[str, tuple] | None = None) -> dict[str, list[dict]]:
     """candidates：全市場行情列；history：{id: (close陣列, volume陣列)}；revenue：{id: 月營收年增%}。
 
     有給 revenue 才套營收條件，同時多回傳一份 OLD_TREND（舊規則）供追蹤對照；None＝抓不到，照舊規則。
     """
     out = {k: [] for k in LISTS}
     old: list[dict] = []
+    factors: dict[str, dict] = {}
     for s in candidates:
         h = history.get(s["id"])
         f = features(*h) if h else None
         if f is None:
             continue
+        liquidity = value20(*h)
+        if liquidity < MIN_VALUE20:
+            continue
         i = inst.get(s["id"])
+        yoy = revenue.get(s["id"]) if revenue is not None else None
+        profit, up = (eps or {}).get(s["id"], (None, None))
         for key, score in match(f).items():
-            yoy = revenue.get(s["id"]) if revenue is not None else None
             row = ({"id": s["id"], "name": s["name"], "market": s["market"], "score": float(score),
                              "close": f["close"], "chg_pct": f["chg_pct"], "rsi": f["rsi"], "r3m": f["r3m"],
                              "reasons": reasons(key, f, i, inst_days.get(s["id"], 1), yoy if key == "trend" else None),
@@ -175,10 +213,36 @@ def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tu
                              "rank_note": rank_note(key, f), "plan": plan(key, f)})
             if revenue is not None and key == "trend":
                 old.append(row)
+            if profit is not None:
+                trend_text = "" if up is None else f"，比去年同期{'多' if up >= 0 else '少'} {abs(up):.2f} 元"
+                if profit < 0:
+                    row["risks"].append(f"今年累計虧損（EPS {profit:.2f} 元{trend_text}）")
+                elif up is not None and up < 0:
+                    row["risks"].append(f"獲利衰退（累計 EPS {profit:.2f} 元{trend_text}）")
+                else:
+                    row["reasons"].append(f"累計 EPS {profit:.2f} 元{trend_text}")
             if revenue is None or allowed(key, yoy):
                 out[key].append(row)
+                factors[s["id"]] = {"vol": f["vol_ann"], "value": liquidity, "yoy": yoy,
+                                    "eps_ratio": None if up is None else up / f["close"]}
+    total = composite(factors)
+    order = sorted(total, key=lambda sid: -total[sid])
+    first: dict[str, dict] = {}                       # 每檔股票在三個型態裡第一次出現的那列
+    kinds: dict[str, list[str]] = {}
+    for key in LISTS:
+        for row in out[key]:
+            fx = factors[row["id"]]
+            row["score"] = total[row["id"]]
+            row["rank"] = order.index(row["id"]) + 1
+            row["rank_note"] = (f"綜合分 {total[row['id']] * 100:.0f}（候選 {len(order)} 檔中第 {row['rank']} 名）："
+                                f"年化波動 {fx['vol']:.0%}、平均每天成交 {fx['value'] / 1e8:,.0f} 億"
+                                + ("" if fx["yoy"] is None else f"、營收年增 {fx['yoy']:+.0f}%")
+                                + ("" if fx["eps_ratio"] is None else f"、EPS 增減佔股價 {fx['eps_ratio']:+.1%}"))
+            first.setdefault(row["id"], row)
+            kinds.setdefault(row["id"], []).append(TITLES[key])
     if revenue is not None:
-        out[OLD_TREND] = old
+        out[OLD_TREND] = old                          # 舊規則照舊排序，只拿來對照
     for key in out:
         out[key] = sorted(out[key], key=lambda x: -x["score"])[:per_list]
+    out["top"] = [{**first[sid], "kinds": kinds[sid]} for sid in order[:TOP_SIZE]]
     return out
