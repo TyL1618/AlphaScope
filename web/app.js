@@ -186,7 +186,7 @@ function renderPicks(d) {
   box.replaceChildren(
     el("p", { class: "muted", text: `${d.session}掃描｜資料日 ${d.data_date}｜分析成交最熱的 ${d.analysed} 檔` }),
     fold("怎麼挑的？（不是買賣建議）",
-      el("p", { class: "explain", text: "這是照固定規則篩出的研究清單，不是買賣建議。只看股價、成交量、法人、月營收，不看新聞、沒用 AI。" }),
+      el("p", { class: "explain", text: "這是照固定規則篩出的研究清單，不是買賣建議。只看股價、成交量、月營收，不看新聞、沒用 AI。" }),
       ...(d.method || []).map((t) => el("p", { class: "muted", text: t }))),
     d.headline ? fold("⚠ 過去回算：沒有比隨便挑一天買好", el("p", { class: "warn", text: d.headline })) : el("span"));
   for (const list of d.lists) {

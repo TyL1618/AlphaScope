@@ -179,6 +179,6 @@ def test_picks_explain_why_with_real_numbers():
                           {"A": (500_000, 0)}, {"A": 5}, {})
     pick = out["breakout"][0]
     assert any("3.0 倍" in r for r in pick["reasons"]) and any("外資近 5 日買超 500 張" in r for r in pick["reasons"])
-    assert "量比" in pick["rank_note"] and "加 0.1" in pick["rank_note"]
+    assert "量比" in pick["rank_note"] and "加 0.1" not in pick["rank_note"]
     steps = screener.method_steps(1900, 150)
     assert any("不讀新聞" in x for x in steps) and any("1,900 檔" in x for x in steps)

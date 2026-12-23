@@ -141,7 +141,7 @@ def test_trend_needs_revenue_growth_and_old_rule_is_kept_aside():
 
     scan = {"complete": True, "data_date": "2026-12-23", "lists": lists, "rules": screener.RULES}
     log = tracking.append_log([], scan)
-    assert {(r["list"], r["rules"]) for r in log} == {("trend", "v2"), ("trend_v1", "v1")}
+    assert {(r["list"], r["rules"]) for r in log} == {("trend", "v3"), ("trend_v1", "v1")}
     old = {"data_date": "2026-12-22", "list": "trend", "symbol": "1101", "market": "twse", "rules": "v1"}
     assert {r["list"] for r in tracking.evaluate(log + [old], {}, None)} == {"trend", "trend_v1"}
     assert tracking.evaluate([old], {}, None)[0]["list"] == "trend_v1"
@@ -176,7 +176,7 @@ def test_full_scan_applies_revenue_and_survives_its_failure(monkeypatch):
 
     monkeypatch.setattr(revenue, "latest", lambda day: ("2026/11", {"1101": 8.0, "1102": -8.0}))
     scan = daily.run_scan()
-    assert scan["rules"]["trend"] == "v2" and scan["revenue_month"] == "2026/11"
+    assert scan["rules"]["trend"] == "v3" and scan["revenue_month"] == "2026/11"
     assert [p["id"] for p in scan["lists"]["trend"]] == ["1101"] and len(scan["lists"]["trend_v1"]) == 2
     assert not daily.needs_rescan(scan, daily.dt.datetime.fromisoformat(scan["scanned_at"]))
 
@@ -188,3 +188,17 @@ def test_full_scan_applies_revenue_and_survives_its_failure(monkeypatch):
     assert scan["rules"]["trend"] == "v1" and len(scan["lists"]["trend"]) == 2 and "trend_v1" not in scan["lists"]
     assert "連線失敗" in scan["errors"]
     assert daily.needs_rescan({k: v for k, v in scan.items() if k != "rules"})
+
+
+def test_institutional_experiment_helpers():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import experiment_inst as ei
+
+    row = ["6488", "x", "0", "0", "575,221", "0", "0", "0", "0", "0", "575,221", "0", "323,000", "-323,000", "0"]
+    assert ei.parse_tpex_hist({"tables": [{"data": [row]}]}) == {"6488": (575221.0, -323000.0)}
+    day = lambda tw, tp: {"twse": {"1101": [tw, 0]}, "tpex": {"6488": [tp, 0]}}
+    buy = ei.buying({"2026-01-02": day(900, 50), "2026-01-05": day(-100, -5)})
+    assert buy("1101", "2026-01-05") and not buy("6488", "2026-01-05")      # 上市看 5 日合計、上櫃只看當天
+    assert not buy("9999", "2026-01-05") and not buy("1101", "2025-12-31")

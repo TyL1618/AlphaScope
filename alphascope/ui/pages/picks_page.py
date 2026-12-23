@@ -122,7 +122,7 @@ class PicksPage(QWidget):
         self.method.setVisible(self.method_btn.isChecked())
 
     def _toggle_method(self, on: bool):
-        self.method_btn.setText(("▾ " if on else "▸ ") + "這份名單怎麼挑的？（只看股價、量、法人、月營收；不看新聞、沒用 AI）")
+        self.method_btn.setText(("▾ " if on else "▸ ") + "這份名單怎麼挑的？（看股價、量、月營收；不看新聞、沒用 AI）")
         self.method.setVisible(on)
 
     # ───── 版面 ─────

@@ -4,7 +4,7 @@
 
 過關標準（跑之前就定好，不看結果再改；以持有 20 天為準）：
   1. 分年看（2023～2026，2022 第四季併入 2023），「比大盤」中位數至少 3 年贏原規則，而且最近一年也要贏
-  2. 全期平均報酬不比原規則差
+  2. 全期平均報酬不比原規則差，且全期「比大盤」中位數至少進步 0.3 個百分點
   3. 每年至少 30 筆
   另外，全期「比大盤」中位數要大於 0，才能說它贏過大盤。
 這些條件沒有可調的參數，分年比較就是檢查「換一段時間還成不成立」。
@@ -29,6 +29,7 @@ from alphascope.data import revenue, sources                             # noqa:
 
 CACHE = ROOT / "tools" / ".cache"
 HORIZON = "20"
+MIN_GAIN = 0.003
 
 
 def cached(name: str, refresh: bool, build):
@@ -108,8 +109,9 @@ def judge(base: dict, new: dict) -> tuple[bool, str]:
     if any(y not in new or new[y]["n"] < 30 for y in years):
         return False, "某些年度不到 30 筆"
     wins = [y for y in years if new[y]["excess"] > base[y]["excess"]]
-    ok = len(wins) >= 3 and years[-1] in wins and new["全期"]["mean"] >= base["全期"]["mean"]
-    why = f"{len(years)} 年贏 {len(wins)} 年、最近一年{'贏' if years[-1] in wins else '輸'}、平均 {new['全期']['mean']:+.1%} 對 {base['全期']['mean']:+.1%}"
+    gain = new["全期"]["excess"] - base["全期"]["excess"]
+    ok = len(wins) >= 3 and years[-1] in wins and new["全期"]["mean"] >= base["全期"]["mean"] and gain >= MIN_GAIN
+    why = f"中位數 {gain * 100:+.1f} 點、{len(years)} 年贏 {len(wins)} 年、最近一年{'贏' if years[-1] in wins else '輸'}、平均 {new['全期']['mean']:+.1%} 對 {base['全期']['mean']:+.1%}"
     return ok, why
 
 

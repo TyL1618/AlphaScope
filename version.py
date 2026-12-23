@@ -3,4 +3,4 @@
 APP_NAME = "AlphaScope"          # 資料夾名 = .spec 名 = exe 名 = %AppData% 資料夾名
 APP_TITLE = "AlphaScope 量化研究室"        # 視窗標題用的顯示名稱
 APP_ID = "tyl1618.alphascope"           # Windows AppUserModelID（工作列分組與圖示用）
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.6.1"

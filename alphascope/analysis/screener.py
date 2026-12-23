@@ -21,9 +21,9 @@ PLANS = {
     "breakout": ("短期型，突破後 1～4 週最關鍵", "突破價（前 60 日最高收盤）"),
 }
 # 各清單目前的規則版本：條件或排序一改就要 +1，追蹤紀錄才不會把新舊成績混在一起
-RULES = {"trend": "v2", "pullback": "v1", "breakout": "v1"}
+RULES = {"trend": "v3", "pullback": "v2", "breakout": "v2"}
 OLD_TREND = "trend_v1"      # 趨勢偏強的舊規則（不看營收）：不上畫面，只記錄下來跟新規則對照
-TITLES = {"trend": "趨勢偏強 v2", "pullback": "多頭中回檔", "breakout": "放量創新高", OLD_TREND: "趨勢偏強 v1"}
+TITLES = {"trend": "趨勢偏強 v3", "pullback": "多頭中回檔", "breakout": "放量創新高", OLD_TREND: "趨勢偏強 v1"}
 MIN_BARS = 130
 PICKS_PER_LIST = 8
 
@@ -110,7 +110,7 @@ def reasons(key: str, f: dict, inst: tuple[float, float] | None, inst_days: int,
     return out
 
 
-def rank_note(key: str, f: dict, bonus: bool) -> str:
+def rank_note(key: str, f: dict) -> str:
     """同一個名單裡為什麼排這個順位。"""
     if key == "trend":
         text = f"排序看「漲得穩不穩」：三個月漲幅 {f['r3m']:+.0%} ÷ 年化波動 {f['vol_ann']:.0%}"
@@ -118,14 +118,14 @@ def rank_note(key: str, f: dict, bonus: bool) -> str:
         text = "排序看「拉回得多、又貼近季線」：RSI 越低、離季線越近越前面"
     else:
         text = f"排序看「量放得多大」：量比 {f['vol_ratio']:.1f} 倍（超過 5 倍以 5 倍計）"
-    return text + ("；外資＋投信合計買超，再加 0.1 分" if bonus else "")
+    return text
 
 
 def method_steps(market_total: int | None, universe: int) -> list[str]:
     """「這份名單怎麼挑出來的」——桌面版與手機版共用同一份說明。"""
     total = f"{market_total:,} 檔" if market_total else "全部"
     return [
-        "只看四種資料：股價、成交量、三大法人買賣超、月營收（只有趨勢偏強用）。不讀新聞，也沒有使用 AI。",
+        "挑股只看股價、成交量、月營收（只有趨勢偏強用）。三大法人買賣超列出來參考，不影響排名。不讀新聞，也沒有使用 AI。",
         f"第一步：上市櫃普通股 {total}，只留股價 10 元以上、單日成交金額 1 億元以上的。",
         f"第二步：依成交金額取前 {universe} 檔。冷門股不在掃描範圍。",
         "第三步：抓每檔一年的日 K。半年內有單日漲跌超過 11% 的（資料錯誤或減資、分割）整檔剔除。",
@@ -167,15 +167,12 @@ def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tu
             continue
         i = inst.get(s["id"])
         for key, score in match(f).items():
-            bonus = bool(i and i[0] + i[1] > 0)
-            if bonus:
-                score += 0.1
             yoy = revenue.get(s["id"]) if revenue is not None else None
             row = ({"id": s["id"], "name": s["name"], "market": s["market"], "score": float(score),
                              "close": f["close"], "chg_pct": f["chg_pct"], "rsi": f["rsi"], "r3m": f["r3m"],
                              "reasons": reasons(key, f, i, inst_days.get(s["id"], 1), yoy if key == "trend" else None),
                              "risks": risks(f, valuations.get(s["id"]), i),
-                             "rank_note": rank_note(key, f, bonus), "plan": plan(key, f)})
+                             "rank_note": rank_note(key, f), "plan": plan(key, f)})
             if revenue is not None and key == "trend":
                 old.append(row)
             if revenue is None or allowed(key, yoy):
