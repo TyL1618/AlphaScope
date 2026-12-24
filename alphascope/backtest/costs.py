@@ -11,6 +11,10 @@ from dataclasses import dataclass, asdict
 import math
 
 
+# 推薦個股的賺賠試算列出的漲跌幅（web/app.js 有同一份）
+LADDER = (0.30, 0.20, 0.10, 0.05, -0.05, -0.10, -0.20, -0.30)
+
+
 @dataclass
 class CostModel:
     fee_rate: float = 0.001425
@@ -63,16 +67,38 @@ class CostModel:
             n -= 1
         return max(0, n)
 
-    def position(self, budget: float, price: float, exit_price: float | None = None, kind: str = "stock") -> dict:
-        """這筆預算能買幾股、花多少；如果跌到 exit_price 賣掉，約賠多少（含手續費、稅、滑價）。"""
+    def profit(self, shares: int, buy_at: float, sell_at: float, kind: str = "stock",
+               with_costs: bool = True) -> float:
+        """buy_at 買、sell_at 賣掉 shares 股賺多少（賠是負的）。with_costs=False 只算價差。"""
+        if not with_costs:
+            return shares * (sell_at - buy_at)
+        paid = shares * self.buy_price(buy_at)
+        back = shares * self.sell_price(sell_at)
+        return back - self.fee(back, shares) - self.tax(back, kind) - paid - self.fee(paid, shares)
+
+    def position(self, budget: float, price: float, exit_price: float | None = None, kind: str = "stock",
+                 with_costs: bool = True) -> dict:
+        """這筆預算能買幾股、花多少；如果跌到 exit_price 賣掉，約賠多少。
+
+        with_costs=False 時花費與損益不含手續費、稅、滑價；可買股數一律把成本算進去，才不會超出預算。
+        """
         shares = self.max_shares(budget, price)
-        amount = shares * self.buy_price(price)
-        cost = amount + self.fee(amount, shares)
+        cost = shares * price
+        if with_costs:
+            cost = shares * self.buy_price(price)
+            cost += self.fee(cost, shares)
         loss = None
         if shares and exit_price and exit_price < price:
-            back = shares * self.sell_price(exit_price)
-            loss = cost - (back - self.fee(back, shares) - self.tax(back, kind))
+            loss = -self.profit(shares, price, exit_price, kind, with_costs)
         return {"shares": shares, "cost": cost, "loss": loss}
+
+    def ladder(self, budget: float, price: float, kind: str = "stock", with_costs: bool = True) -> list[dict]:
+        """漲跌各幅度時賣掉會賺賠多少。只是換算，不代表到得了那個價位。"""
+        shares = self.max_shares(budget, price)
+        if not shares:
+            return []
+        return [{"change": c, "price": price * (1 + c),
+                 "profit": self.profit(shares, price, price * (1 + c), kind, with_costs)} for c in LADDER]
 
     def round_trip_rate(self, kind: str) -> float:
         """一買一賣大約吃掉幾 %（不含最低手續費），給快速回測與說明用。"""

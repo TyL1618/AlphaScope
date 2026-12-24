@@ -54,6 +54,8 @@ svg.spark { width: 100%; height: 34px; display: block; margin-top: 4px; }
 .row { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
 .budget { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0; }
 .budget input { width: 140px; }
+.ladder { max-width: 340px; }
+.ladder th, .ladder td { text-align: right; padding: 2px 8px; }
 .size { font-size: .92em; margin: 2px 0; }
 .list > div { padding: 8px 0; border-top: 1px solid var(--border); }
 .list > div:first-child { border-top: 0; }

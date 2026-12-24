@@ -181,46 +181,79 @@ function pastBlock(h) {
     el("p", { class: "muted", text: h.note }));
 }
 
-// 跟 CostModel.position（alphascope/backtest/costs.py）同一套算法：改一邊要改另一邊
-function position(budget, price, exitPrice) {
+// 跟 CostModel 的 position / ladder（alphascope/backtest/costs.py）同一套算法：改一邊要改另一邊
+function position(budget, price, exitPrice, withCosts = true) {
   const s = getSettings();
   const slip = s.slippage / 100, rate = 0.001425 * s.discount / 10;
   const fee = (amount, n) => Math.floor(Math.max(amount * rate, n >= 1000 ? s.min_fee : s.odd_min_fee));
   const buy = price * (1 + slip);
   let n = Math.max(0, Math.floor(budget / (buy * (1 + rate))));
   while (n > 0 && n * buy + fee(n * buy, n) > budget) n -= 1;
-  const cost = n ? n * buy + fee(n * buy, n) : 0;
-  let loss = null;
-  if (n && exitPrice && exitPrice < price) {
-    const back = n * exitPrice * (1 - slip);
-    loss = cost - (back - fee(back, n) - Math.floor(back * 0.003));
-  }
-  return { shares: n, cost, loss };
+  const cost = !n ? 0 : withCosts ? n * buy + fee(n * buy, n) : n * price;
+  const profit = (sellAt) => {
+    if (!withCosts) return n * (sellAt - price);
+    const back = n * sellAt * (1 - slip);
+    return back - fee(back, n) - Math.floor(back * 0.003) - cost;
+  };
+  const loss = n && exitPrice && exitPrice < price ? -profit(exitPrice) : null;
+  return { shares: n, cost, loss, profit };
+}
+
+const LADDER = [0.30, 0.20, 0.10, 0.05, -0.05, -0.10, -0.20, -0.30];
+
+function ladder(budget, price, withCosts = true) {
+  const p = position(budget, price, null, withCosts);
+  if (!p.shares) return [];
+  return LADDER.map((c) => ({ change: c, price: price * (1 + c), profit: p.profit(price * (1 + c)) }));
 }
 
 const getBudget = () => Number(localStorage.getItem("budget") || 10000);
+const getWithCosts = () => localStorage.getItem("withCosts") !== "0";
+const yuan = (v) => Math.round(v).toLocaleString("en-US");
 
 function sizeText(price, exitPrice) {
-  const p = position(getBudget(), price, exitPrice);
+  const p = position(getBudget(), price, exitPrice, getWithCosts());
   if (!p.shares) return "這個預算買不到 1 股";
-  const money = (v) => Math.round(v).toLocaleString("en-US");
-  return `可買 ${p.shares.toLocaleString("en-US")} 股（約 ${money(p.cost)} 元）` +
-    (p.loss === null ? "" : `，跌到失效價約賠 ${money(p.loss)} 元`);
+  return `可買 ${p.shares.toLocaleString("en-US")} 股（約 ${yuan(p.cost)} 元）` +
+    (p.loss === null ? "" : `，跌到失效價約賠 ${yuan(p.loss)} 元`);
+}
+
+function ladderBody(price) {
+  const rows = ladder(getBudget(), price, getWithCosts());
+  if (!rows.length) return [el("p", { class: "muted", text: "這個預算買不到 1 股" })];
+  const signed = (v) => (Math.round(v) > 0 ? "+" : "") + yuan(v);
+  return [
+    el("table", { class: "num ladder" },
+      el("thead", {}, el("tr", {}, ...["漲跌", "股價", "賺賠（元）"].map((t) => el("th", { text: t })))),
+      el("tbody", {}, ...rows.map((r) => el("tr", {},
+        el("td", { text: `${r.change > 0 ? "+" : ""}${Math.round(r.change * 100)}%` }),
+        el("td", { text: fmt(r.price) }),
+        el("td", { class: tone(r.profit), text: signed(r.profit) }))))),
+    el("p", { class: "muted", text: (getWithCosts() ? "已扣手續費、證交稅與滑價" : "只算價差，未扣手續費與稅") +
+      "；不含股利。只是換算，不代表到得了那個價位。" }),
+  ];
 }
 
 function renderPicks(d) {
   const box = $("picks");
   const sizes = [];
   const budget = el("input", { type: "number", min: 0, step: 1000, inputmode: "numeric", value: getBudget() });
-  budget.addEventListener("input", () => {
-    localStorage.setItem("budget", budget.value || "0");
-    for (const [node, price, exitPrice] of sizes) node.textContent = sizeText(price, exitPrice);
-  });
-  const sizeLine = (p) => {
+  const withCosts = el("input", { type: "checkbox" });
+  withCosts.checked = getWithCosts();
+  const refresh = () => {
+    for (const [node, table, price, exitPrice] of sizes) {
+      node.textContent = sizeText(price, exitPrice);
+      table.replaceChildren(...ladderBody(price));
+    }
+  };
+  budget.addEventListener("input", () => { localStorage.setItem("budget", budget.value || "0"); refresh(); });
+  withCosts.addEventListener("change", () => { localStorage.setItem("withCosts", withCosts.checked ? "1" : "0"); refresh(); });
+  const sizeParts = (p) => {
     const exitPrice = p.plan ? p.plan.exit_price : null;
     const node = el("div", { class: "size num", text: sizeText(p.close, exitPrice) });
-    sizes.push([node, p.close, exitPrice]);
-    return node;
+    const table = el("div", {}, ...ladderBody(p.close));
+    sizes.push([node, table, p.close, exitPrice]);
+    return [node, table];
   };
   box.replaceChildren(
     el("p", { class: "muted", text: `${d.session}掃描｜資料日 ${d.data_date}｜分析成交最熱的 ${d.analysed} 檔` +
@@ -230,24 +263,29 @@ function renderPicks(d) {
       el("p", { class: "explain", text: "這是照固定規則篩出的研究清單，不是買賣建議。看股價、成交量、月營收、EPS，不看新聞、沒用 AI。" }),
       ...(d.method || []).map((t) => el("p", { class: "muted", text: t }))),
     d.headline ? fold("⚠ 過去回算：沒有比隨便挑一天買好", el("p", { class: "warn", text: d.headline })) : el("span"),
-    el("label", { class: "budget" }, el("span", { text: "一筆預算（元）" }), budget));
+    el("label", { class: "budget" }, el("span", { text: "一筆預算（元）" }), budget),
+    el("label", { class: "budget" }, el("span", { text: "計入手續費與稅" }), withCosts));
   for (const list of d.lists) {
     const ranked = list.key === "top";
-    const rows = list.items.map((p, n) => el("div", {},
+    const rows = list.items.map((p, n) => {
+      const [size, table] = sizeParts(p);
+      return el("div", {},
       el("div", { class: "row" },
         el("strong", { text: (ranked ? `${n + 1}. ` : "") + `${p.id}　${p.name}` }),
         el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　${pct(p.chg_pct)}` })),
       p.plan ? el("div", { class: "muted num", text: `理由失效價 ${fmt(p.plan.exit_price)}` }) : null,
-      sizeLine(p),
+      size,
       ranked && p.kinds ? el("div", { class: "muted", text: "型態：" + p.kinds.join("、") }) : null,
       el("div", { class: "folds" },
+        fold("賺賠試算", table),
         fold("上榜理由", ...p.reasons.map((t) => el("div", { class: "muted", text: "✔ " + t })),
           p.rank_note ? el("div", { class: "muted rank", text: p.rank_note }) : null,
           p.plan ? el("div", { class: "muted rank", text: "理由失效：" + p.plan.exit }) : null),
         p.risks.length ? fold(`⚠ 風險 ${p.risks.length} 項`, ...p.risks.map((t) => el("div", { class: "warn", text: t }))) : null),
       el("div", { class: "chips" },
         el("button", { type: "button", text: "看分析 →", click: () => openStock(p.id) }),
-        el("button", { type: "button", text: "模擬買進 →", click: () => openPaper(p.id) }))));
+        el("button", { type: "button", text: "模擬買進 →", click: () => openPaper(p.id) })));
+    });
     box.append(el("section", { class: "card" },
       el("h2", { text: list.title }),
       fold(ranked ? "怎麼排的、過去表現" : "篩選條件與觀察期",

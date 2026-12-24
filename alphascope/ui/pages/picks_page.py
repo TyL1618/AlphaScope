@@ -4,7 +4,8 @@ from __future__ import annotations
 import datetime as dt
 
 from PyQt6.QtCore import QTimer, Qt
-from PyQt6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QPushButton, QSizePolicy, QTabWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QPushButton, QSizePolicy, QTabWidget,
+                             QVBoxLayout, QWidget)
 
 from alphascope import daily
 from alphascope.analysis import market as mk
@@ -24,7 +25,7 @@ TERMS = {"trend": "trend", "pullback": "mean_reversion", "breakout": "breakout"}
 
 
 class PickRow(QFrame):
-    def __init__(self, pick: dict, go, costs, budget: float, rank: int | None = None):
+    def __init__(self, pick: dict, go, costs, budget: float, with_costs: bool, rank: int | None = None):
         super().__init__()
         self.setObjectName("card")
         lay = QVBoxLayout(self)
@@ -42,7 +43,20 @@ class PickRow(QFrame):
         self.pick = pick
         self.size = W.label("", "secondary", wrap=True, bold=True)
         lay.addWidget(self.size)
-        self.set_budget(costs, budget)
+        self.money = QPushButton()
+        self.money.setProperty("cls", "ghost")
+        self.money.setCheckable(True)
+        self.money.toggled.connect(self._show_ladder)
+        folds = QHBoxLayout()                  # 兩個收合鈕並排，內容在下面
+        folds.addWidget(self.money)
+        self.ladder = QWidget()
+        self.ladder_grid = QGridLayout(self.ladder)
+        self.ladder_grid.setContentsMargins(0, 0, 0, 0)
+        self.ladder_grid.setHorizontalSpacing(18)
+        self.ladder_grid.setVerticalSpacing(1)
+        self.ladder_grid.setColumnStretch(3, 1)
+        self.set_budget(costs, budget, with_costs)
+        self._show_ladder(False)
         self.more = QWidget()
         body = QVBoxLayout(self.more)
         body.setContentsMargins(0, 0, 0, 0)
@@ -69,7 +83,10 @@ class PickRow(QFrame):
             self.more.setVisible(on)
 
         fold.toggled.connect(show)
-        lay.addWidget(fold, 0, Qt.AlignmentFlag.AlignLeft)
+        folds.addWidget(fold)
+        folds.addStretch(1)
+        lay.addLayout(folds)
+        lay.addWidget(self.ladder)
         lay.addWidget(self.more)
         show(False)
         row = QHBoxLayout()
@@ -84,9 +101,10 @@ class PickRow(QFrame):
         row.addWidget(btn)
         lay.addLayout(row)
 
-    def set_budget(self, costs, budget: float):
+    def set_budget(self, costs, budget: float, with_costs: bool):
+        self.args = (costs, budget, with_costs)
         exit_price = (self.pick.get("plan") or {}).get("exit_price")
-        p = costs.position(budget, self.pick["close"], exit_price)
+        p = costs.position(budget, self.pick["close"], exit_price, with_costs=with_costs)
         if not p["shares"]:
             text = "這個預算買不到 1 股"
         else:
@@ -94,6 +112,36 @@ class PickRow(QFrame):
             if p["loss"] is not None:
                 text += f"，跌到失效價約賠 {p['loss']:,.0f} 元"
         self.size.setText(text)
+        self.money.setVisible(bool(p["shares"]))
+        if self.money.isChecked():
+            self._show_ladder(True)
+
+    def _show_ladder(self, on: bool):
+        """打開才建表格：一次掃描有三十幾張卡片。"""
+        self.money.setText(("▾ " if on else "▸ ") + "賺賠試算")
+        W.clear_layout(self.ladder_grid)
+        costs, budget, with_costs = self.args
+        rows = costs.ladder(budget, self.pick["close"], with_costs=with_costs) if on else []
+        self.ladder.setVisible(bool(rows))
+        if not rows:
+            return
+
+        def put(row: int, col: int, text: str, cls: str = "secondary", value: float | None = None):
+            item = W.label(text, cls, mono=True)
+            item.setAlignment(Qt.AlignmentFlag.AlignRight)
+            if value is not None:
+                register_themed(item, lambda v=value: f"color: {change_color(v)};")
+            self.ladder_grid.addWidget(item, row, col)
+
+        for col, title in enumerate(("漲跌", "股價", "賺賠（元）")):
+            put(0, col, title, "muted")
+        for i, r in enumerate(rows, 1):
+            put(i, 0, f"{r['change']:+.0%}")
+            put(i, 1, f"{r['price']:,.2f}")
+            put(i, 2, f"{r['profit']:+,.0f}", value=r["profit"])
+        note = "已扣手續費、證交稅與滑價" if with_costs else "只算價差，未扣手續費與稅"
+        self.ladder_grid.addWidget(W.label(note + "；不含股利。只是換算，不代表到得了那個價位。", "muted", wrap=True),
+                                   len(rows) + 1, 0, 1, 4)
 
 
 class PicksPage(QWidget):
@@ -117,6 +165,10 @@ class PicksPage(QWidget):
         self.budget.setFixedWidth(150)
         self.budget.valueChanged.connect(self._budget_changed)
         bar.addWidget(self.budget)
+        self.with_costs = QCheckBox("計入手續費與稅")
+        self.with_costs.setChecked(bool(ctx.cfg.get("include_costs", True)))
+        self.with_costs.toggled.connect(self._costs_toggled)
+        bar.addWidget(self.with_costs)
         self.btn = QPushButton("重新掃描")
         self.btn.setProperty("cls", "primary")
         self.btn.clicked.connect(lambda: self.run_scan())
@@ -177,9 +229,16 @@ class PicksPage(QWidget):
 
     def _budget_changed(self, value: float):
         self.ctx.cfg["budget"] = value
+        self._refresh_sizes()
+
+    def _costs_toggled(self, on: bool):
+        self.ctx.cfg["include_costs"] = on
+        self._refresh_sizes()
+
+    def _refresh_sizes(self):
         self.ctx.save()
         for row in self.findChildren(PickRow):
-            row.set_budget(self.ctx.costs(), value)
+            row.set_budget(self.ctx.costs(), self.budget.value(), self.with_costs.isChecked())
 
     # ───── 版面 ─────
     def _build_top(self) -> QWidget:
@@ -346,7 +405,7 @@ class PicksPage(QWidget):
         if not top:
             self.top_grid.addWidget(W.label("今天沒有符合條件的股票。", "muted", wrap=True), 0, 0)
         for n, pick in enumerate(top):
-            row = PickRow(pick, self.ctx.go, self.ctx.costs(), self.budget.value(), rank=n + 1)
+            row = PickRow(pick, self.ctx.go, self.ctx.costs(), self.budget.value(), self.with_costs.isChecked(), rank=n + 1)
             self.top_grid.addWidget(row, n // 2, n % 2, Qt.AlignmentFlag.AlignTop)
         for key, col in self.columns.items():
             W.clear_layout(col)
@@ -356,7 +415,7 @@ class PicksPage(QWidget):
             if not items:
                 col.addWidget(W.label("今天沒有符合條件的股票。沒有機會也是一種訊息，不用硬找。", "muted", wrap=True))
             for pick in items:
-                col.addWidget(PickRow(pick, self.ctx.go, self.ctx.costs(), self.budget.value()))
+                col.addWidget(PickRow(pick, self.ctx.go, self.ctx.costs(), self.budget.value(), self.with_costs.isChecked()))
 
     # ───── 績效追蹤 ─────
     def load_tracking(self):

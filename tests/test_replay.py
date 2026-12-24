@@ -274,6 +274,19 @@ def test_composite_ranking_and_earnings_dates():
     assert earnings.latest_season("2027-03-31") == (2026, 3) and earnings.latest_season("2027-04-01") == (2026, 4)
 
 
+def test_profit_ladder_with_and_without_costs():
+    from alphascope.backtest.costs import LADDER, CostModel
+
+    cm = CostModel()
+    gross = cm.ladder(10_000, 100, with_costs=False)
+    net = cm.ladder(10_000, 100)
+    shares = cm.max_shares(10_000, 100)
+    assert [r["change"] for r in gross] == list(LADDER)
+    assert gross[2]["profit"] == pytest.approx(shares * 10)            # +10%：只算價差
+    assert all(n["profit"] < g["profit"] for n, g in zip(net, gross))  # 扣成本一定比較少
+    assert cm.ladder(50, 100) == []
+
+
 def test_web_position_matches_python():
     import json
     import shutil
@@ -289,11 +302,14 @@ def test_web_position_matches_python():
         pytest.skip("沒有 node")
     src = (Path(__file__).resolve().parent.parent / "web" / "app.js").read_text(encoding="utf-8")
     code = src[src.index("function position("):src.index("const getBudget")]
-    cases = [(10000, 100, 90), (10000, 23.45, 20.1), (500000, 612, 540), (50, 100, 90)]
+    cases = [(10000, 100, 90, True), (10000, 23.45, 20.1, True), (500000, 612, 540, True), (50, 100, 90, True),
+             (10000, 23.45, 20.1, False)]
     script = ("const getSettings = () => ({discount: 10, min_fee: 20, odd_min_fee: 1, slippage: 0.05});" + code +
-              f"console.log(JSON.stringify({json.dumps(cases)}.map((c) => position(...c))));")
+              f"console.log(JSON.stringify({json.dumps(cases)}.map((c) => [position(...c), ladder(c[0], c[1], c[3])])));")
     web = json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True).stdout)
-    for case, got in zip(cases, web):
-        want = CostModel().position(*case)
+    for (budget, price, exit_price, with_costs), (got, steps) in zip(cases, web):
+        want = CostModel().position(budget, price, exit_price, with_costs=with_costs)
+        ladder = CostModel().ladder(budget, price, with_costs=with_costs)
+        assert [s["profit"] for s in steps] == pytest.approx([s["profit"] for s in ladder])
         assert got["shares"] == want["shares"] and got["cost"] == pytest.approx(want["cost"])
         assert got["loss"] == (None if want["loss"] is None else pytest.approx(want["loss"]))

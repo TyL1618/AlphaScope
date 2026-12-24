@@ -100,3 +100,19 @@ def test_version_changes_only_with_code(tmp_path, monkeypatch):
     assert export_web.build_version() == first           # 每天的資料不算新版
     (tmp_path / "web" / "app.js").write_text("b", encoding="utf-8")
     assert export_web.build_version() != first
+
+
+def test_web_scripts_do_not_redeclare_globals():
+    """網頁的 .js 共用同一個全域範圍：兩個檔案宣告同名 const，整個頁面就停擺（node --check 查不出來）。"""
+    import re
+    from collections import Counter
+    from pathlib import Path
+
+    web = Path(__file__).resolve().parent.parent / "web"
+    loaded = re.findall(r'<script[^>]+src="([^"]+\.js)"', (web / "index.html").read_text(encoding="utf-8"))
+    assert "app.js" in [Path(x).name for x in loaded]
+    names = Counter()
+    for src in loaded:
+        text = (web / Path(src).name).read_text(encoding="utf-8")
+        names.update(re.findall(r"^(?:const|let|var|class|(?:async )?function) +([A-Za-z_$][\w$]*)", text, re.M))
+    assert [n for n, c in names.items() if c > 1] == []
