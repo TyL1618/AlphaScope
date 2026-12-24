@@ -165,10 +165,10 @@ def test_lab_run_matches_shared_flow():
 def test_full_backup_works_everywhere():
     state = paper.dump(paper.new_account(500_000, "2026-09-01T08:00"))
     text = json.dumps({"type": "alphascope-backup", "holdings": [{"symbol": "2330", "shares": 1, "cost": None}],
-                       "paper": state, "settings": {"discount": 2.8, "scale": 125, "novice": False, "token": "x",
+                       "paper": state, "settings": {"discount": 2.8, "scale": 125, "token": "x",
                                                     "min_fee": 99999}})
     d = json.loads(webapi.check_backup(text))
-    assert d["settings"] == {"discount": 2.8, "scale": 125, "novice": False}      # token 與超出範圍的值丟掉
+    assert d["settings"] == {"discount": 2.8, "scale": 125}      # token 與超出範圍的值丟掉
     assert paper.load(d["paper"])["cash0"] == 500_000 and d["holdings"][0]["symbol"] == "2330"
     assert portfolio.load_holdings(text) == d["holdings"] and paper.load(text)["cash0"] == 500_000   # 桌面版匯入
     for bad in ("{}", "[]", '{"type":"alphascope-backup","holdings":[{"symbol":"2330"}]}'):

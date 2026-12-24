@@ -1,7 +1,7 @@
 // 一律先連網（跳過瀏覽器的 HTTP 快取，GitHub Pages 會快取 10 分鐘），沒網路才用上次存的。
 // 所以 push 之後重新載入就是新版；何時自動重新載入見 shell.js。
 const CACHE = "alphascope-v8";
-const SHELL = ["./", "index.html", "app.css", "app.js", "charts.js", "analysis.js", "paper.js", "portfolio.js", "lab.js", "glossary.js", "settings.js", "shell.js", "worker.js", "manifest.json", "icons/icon-192.png"];
+const SHELL = ["./", "index.html", "app.css", "app.js", "lite.js", "charts.js", "analysis.js", "paper.js", "portfolio.js", "lab.js", "glossary.js", "settings.js", "shell.js", "worker.js", "manifest.json", "icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));

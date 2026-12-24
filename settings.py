@@ -11,7 +11,8 @@ CONFIG_NAME = "config.json"
 DEFAULTS = {
     "theme": "dark",            # dark / light
     "ui_scale": 1.0,            # 1.0 / 1.25 / 1.5（重新啟動生效）
-    "novice": True,             # 小白模式：顯示白話說明框
+    "simple": True,             # 打開時顯示簡易版（只有今天的清單、金額試算與漲跌機率）
+    "lite_days": 15,            # 簡易版看多久內（交易日）：5 / 15 / 60
     "fee_discount": 1.0,        # 手續費折扣（0.28 = 2.8 折）
     "min_fee": 20,              # 整股最低手續費
     "odd_min_fee": 1,           # 零股最低手續費

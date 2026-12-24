@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from alphascope.analysis import screener
+from alphascope.analysis import reach, screener
 from alphascope.data import earnings, exchange, revenue, sources
 from alphascope.data.net import NetError
 from alphascope.data.service import now_tpe
@@ -40,6 +40,8 @@ def is_complete(data_date: str, now: dt.datetime | None = None) -> bool:
 def needs_rescan(scan: dict | None, now: dt.datetime | None = None) -> bool:
     """盤前 / 盤中 / 盤後各掃一次；盤中每 30 分鐘更新；週末沿用上次。"""
     if not scan or "top" not in scan.get("lists", {}):      # 舊版程式留下的結果（還沒有推薦排行）
+        return True
+    if any("odds" not in row for row in scan["lists"]["top"]):        # 舊版結果沒有漲跌機率
         return True
     now = now or now_tpe()
     if now.weekday() >= 5:
@@ -160,6 +162,9 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
 
     lists = screener.screen(universe, {k: (h["close"], h["volume"]) for k, h in hist.items()},
                             inst, inst_days, vals, revenue=yoy, eps=eps)
+    table = reach.load_table()
+    for row in lists["top"]:
+        row["odds"] = reach.odds(table, hist[row["id"]]["close"])
     rules = dict(screener.RULES, **({} if yoy is not None else {"trend": "v1"}))
     now = now_tpe()
     return {"scanned_at": now.isoformat(timespec="minutes"), "session": session_name(now),

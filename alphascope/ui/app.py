@@ -106,7 +106,6 @@ class MainWindow(QMainWindow):
         if service is None:
             service = DataService(Store(data_dir() / "alphascope.db"), lambda: self.cfg.get("finmind_token", ""))
         self.ctx = Ctx(self, service, self.cfg)
-        W.novice.set(bool(self.cfg.get("novice", True)))
 
         root = QWidget()
         root.setObjectName("appRoot")
@@ -149,15 +148,15 @@ class MainWindow(QMainWindow):
         self.theme_btn = QPushButton()
         self.theme_btn.setProperty("cls", "ghost")
         self.theme_btn.clicked.connect(self.toggle_theme)
-        self.novice_btn = QPushButton()
-        self.novice_btn.setProperty("cls", "ghost")
-        self.novice_btn.clicked.connect(self.toggle_novice)
-        for b in (self.theme_btn, self.novice_btn):
+        self.mode_btn = QPushButton("切換簡易版")
+        self.mode_btn.setProperty("cls", "ghost")
+        self.mode_btn.clicked.connect(lambda: self.set_simple(True))
+        for b in (self.theme_btn, self.mode_btn):
             wrap = QHBoxLayout()
             wrap.setContentsMargins(12, 0, 12, 0)
             wrap.addWidget(b)
             sv.addLayout(wrap)
-        self._sync_side_buttons()
+        self.side = side
         h.addWidget(side)
 
         self.stack = QStackedWidget()
@@ -168,6 +167,8 @@ class MainWindow(QMainWindow):
         self.pages: dict[str, QWidget] = {}
         self._scrolls: dict[str, QScrollArea] = {}
         self._build_pages()
+        self._build_lite()
+        self._sync_side_buttons()
         self._apply_min_size()
         self._restore_geometry()
         self._started = False             # 第一次顯示時才開始連網（測試只建視窗不 show，就不會連網）
@@ -201,9 +202,41 @@ class MainWindow(QMainWindow):
             self.pages[pid] = page
             self._scrolls[pid] = sc
 
+    # ───── 簡易版 / 完整版 ─────
+    def _build_lite(self):
+        from alphascope.ui.pages.lite_page import LitePage
+        self.lite = LitePage(self.ctx, self.pages["picks"], lambda: self.set_simple(False),
+                             self.toggle_theme, self.show_detail)
+        self.lite.setObjectName("page")
+        self._lite_scroll = QScrollArea()
+        self._lite_scroll.setObjectName("pageScroll")
+        self._lite_scroll.setWidgetResizable(True)
+        self._lite_scroll.setWidget(self.lite)
+        self.stack.addWidget(self._lite_scroll)
+
+    def show_lite(self):
+        self.side.setVisible(False)
+        self.stack.setCurrentWidget(self._lite_scroll)
+        self.lite.render()
+
+    def set_simple(self, on: bool):
+        """使用者按了切換鈕：記住下次打開要看哪一版。"""
+        self.cfg["simple"] = on
+        self.ctx.save()
+        if on:
+            self.show_lite()
+        else:
+            self.navigate("picks")
+
+    def show_detail(self, symbol: str):
+        """簡易版的「看詳細」：到完整版的推薦個股看那一檔；不改下次打開的版本。"""
+        self.pages["picks"].select(symbol)
+        self.navigate("picks")
+
     def navigate(self, pid: str, **kwargs):
         if pid not in self.pages:
             return
+        self.side.setVisible(True)
         self.nav_btns[pid].setChecked(True)
         self.stack.setCurrentWidget(self._scrolls[pid])
         page = self.pages[pid]
@@ -232,7 +265,7 @@ class MainWindow(QMainWindow):
 
         run_async(self, self.ctx.service.ensure_symbols, on_done=done, on_error=fail, key="symbols")
 
-    # ───── 主題 / 小白 ─────
+    # ───── 主題 ─────
     def toggle_theme(self):
         name = "light" if theme_manager.is_dark else "dark"
         theme_manager.switch(name)
@@ -240,16 +273,10 @@ class MainWindow(QMainWindow):
         self.ctx.save()
         self._sync_side_buttons()
 
-    def toggle_novice(self):
-        self.cfg["novice"] = not bool(self.cfg.get("novice", True))
-        W.novice.set(self.cfg["novice"])
-        self.ctx.save()
-        self._sync_side_buttons()
-
     def _sync_side_buttons(self):
         self.theme_btn.setText("切換為亮色模式" if theme_manager.is_dark else "切換為暗色模式")
-        self.novice_btn.setText("小白模式：開" if self.cfg.get("novice", True) else "小白模式：關")
-        self.novice_btn.setToolTip("開：每個數字旁都有白話說明框\n關：只看數字（進階）")
+        if hasattr(self, "lite"):
+            self.lite.theme_btn.setText(self.theme_btn.text())
         if "settings" in getattr(self, "pages", {}):
             self.pages["settings"].sync_from_cfg()
 
@@ -308,9 +335,16 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._apply_min_size)
         if not self._started:
             self._started = True
-            QTimer.singleShot(0, lambda: self.navigate("market"))
+            QTimer.singleShot(0, self._first_page)
             QTimer.singleShot(50, self._load_symbols)
             self.pages["picks"].start_auto()      # 盤前 / 盤中 / 盤後自動掃描
+
+    def _first_page(self):
+        if self.cfg.get("simple", True):
+            self.show_lite()
+            self.pages["picks"].on_show()      # 讀上次結果、需要就重掃
+        else:
+            self.navigate("market")
 
     def nativeEvent(self, event_type, message):
         if sys.platform == "win32" and event_type == b"windows_generic_MSG":

@@ -1,4 +1,4 @@
-"""設定：外觀（主題、介面大小、小白模式）、交易成本、資料來源、資料夾。"""
+"""設定：外觀（主題、介面大小）、交易成本、資料來源、資料夾。"""
 from __future__ import annotations
 
 import os
@@ -61,16 +61,6 @@ class SettingsPage(QWidget):
         f.addRow("介面大小", sr)
         self.scale_note = W.label("字體、按鈕、圖表一起等比放大，不會擠壓變形。重新啟動程式後生效。", "muted", wrap=True)
         f.addRow("", self.scale_note)
-        self.novice_group = QButtonGroup(self)
-        nr = QHBoxLayout()
-        for on, txt in ((True, "小白模式（顯示白話說明）"), (False, "進階模式（只看數字）")):
-            rb = QRadioButton(txt)
-            rb.setProperty("on", on)
-            self.novice_group.addButton(rb)
-            nr.addWidget(rb)
-        nr.addStretch(1)
-        self.novice_group.buttonClicked.connect(self._novice_clicked)
-        f.addRow("說明", nr)
         look.add(f)
         col1.addWidget(look)
 
@@ -207,8 +197,6 @@ class SettingsPage(QWidget):
             cur = app_settings.ui_scale(cfg)
             for b in self.scale_group.buttons():
                 b.setChecked(abs(float(b.property("scale")) - cur) < 1e-6)
-            for b in self.novice_group.buttons():
-                b.setChecked(bool(b.property("on")) == bool(cfg.get("novice", True)))
             self.discount.setValue(float(cfg.get("fee_discount", 1.0)) * 10)
             self.min_fee.setValue(float(cfg.get("min_fee", 20)))
             self.odd_min.setValue(float(cfg.get("odd_min_fee", 1)))
@@ -264,10 +252,6 @@ class SettingsPage(QWidget):
         want = b.property("key")
         if (want == "dark") != theme_manager.is_dark:
             self.ctx.win.toggle_theme()
-
-    def _novice_clicked(self, b):
-        if bool(b.property("on")) != bool(self.ctx.cfg.get("novice", True)):
-            self.ctx.win.toggle_novice()
 
     def _scale_clicked(self, b):
         s = float(b.property("scale"))

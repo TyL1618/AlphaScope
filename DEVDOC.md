@@ -20,7 +20,7 @@
 | 策略回測 | 9 種策略模板 + 積木式自訂策略，參數欄位自動產生 → 權益曲線對照買進持有、防呆警報（樣本數 / 隨機對照 / 樣本外 / 參數敏感度 / 前視偏差 / 倖存者偏差）、參數熱圖、買賣點與逐筆明細、逐年報酬 |
 | 模擬交易 | 假錢帳戶、下一個開盤價成交、理由與心情必填、檢討、帳戶走勢對照大盤、匯出 / 匯入 |
 | 名詞百科 | 約 85 個名詞，每個五層解釋（一句話 / 比喻 / 詳細 / 怎麼看 / 常見誤會），任何頁面的「?」與底線名詞都會跳到這裡 |
-| 設定 | 主題、介面大小 100/125/150%、小白模式、手續費折扣 / 最低手續費 / 滑價、FinMind token、Telegram 推播、資料夾 |
+| 設定 | 主題、介面大小 100/125/150%、手續費折扣 / 最低手續費 / 滑價、FinMind token、Telegram 推播、資料夾 |
 
 ## 2. 檔案結構
 | 檔案 | 用途 |
@@ -41,7 +41,8 @@
 | `alphascope/backtest/` | `costs`（台股手續費 / 證交稅 / 滑價）、`engine`（回測）、`metrics`（CAGR / MDD / Sharpe / XIRR）、`strategies`（模板）、`invest`（定期定額 / 蒙地卡羅 / 壓力測試）、`guards`（防呆） |
 | `alphascope/ui/app.py` | `MainWindow`：側邊欄、頁面堆疊（每頁包在 QScrollArea）、16:9、DWM 重染、`Ctx`（頁面共用環境） |
 | `alphascope/ui/charts.py` | pyqtgraph 圖表：`PriceChart`、`LineChart`、`HistChart`、`HeatmapChart`、`Sparkline`、各種座標軸 |
-| `alphascope/ui/widgets.py` | 小白模式、名詞彈窗 / 連結、`Card`、`StatTile`、`InsightCard`、`PageHeader`、`SymbolSearch` |
+| `alphascope/ui/pages/lite_page.py`、`web/lite.js` | 簡易版（見 2.3 前的說明） |
+| `alphascope/ui/widgets.py` | 名詞彈窗 / 連結、`Card`、`StatTile`、`InsightCard`、`PageHeader`、`SymbolSearch` |
 | `alphascope/ui/worker.py` | `run_async`：QThreadPool 背景執行，generation 機制丟棄過期結果 |
 | `alphascope/ui/pages/*.py` | 各頁面 |
 | `alphascope/ui/block_dialog.py`、`notify.py` | 積木策略編輯視窗；Telegram 推播（背景送出、每個資料日自動一次） |
@@ -64,6 +65,15 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 ```
 - 資料庫存**官方原始價**與事件；調整在 `load_prices()` 時即時計算，事件資料更新後不用重抓價格。
 - 頁面一律用 `run_async()` 在背景抓資料與計算，完成後回主執行緒更新畫面；同一個 key 的舊請求結果會被丟棄。
+
+### 簡易版 / 完整版
+
+- 簡易版是「同一份掃描結果的另一種看法」，不自己算東西：機率在 `daily.run_scan()` 由 `reach.odds()` 寫進 `lists.top[].odds`（文字也在 Python 產生），金額用 `CostModel`（網頁版用 `position()` / `ladder()`）。共用文字在 `screener.LITE_*`，網頁版由 `export_web.build_picks()` 帶進 `picks.json` 的 `lite`。
+- 只列排行前 `LITE_COUNT`（5）檔、不標名次（排名沒通過驗證）。「曾經碰到」不是期滿價格，漲跌兩邊不互斥；這兩點和「偏多頭資料、漲的那邊可能偏樂觀」要留在畫面上。
+- 桌面版：`settings` 的 `simple` 決定打開看哪版，只有切換鈕會改它；「看詳細」暫時進完整版並選中那檔。網頁版：`localStorage.mode`，網址沒有 `#` 且為簡易版時顯示清單，按返回回到清單。
+- 完整版的「推薦排行」在寬螢幕是左清單右明細（桌面 `PickItem` + `PickRow(detail=True)`；網頁 `.split`，手機仍是卡片）。
+- 桌面分頁用 `FitTabs`：Qt 預設拿最高分頁的換行高度，短分頁下面會出現大片空白。
+- 原本的「小白模式 / 進階模式」開關已拿掉，白話說明固定顯示。
 
 ### 2.2 頁面約定
 - 建構子收 `Ctx`（`service`、`cfg`、`costs()`、`status()`、`go()`）。
@@ -193,7 +203,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 
 模擬帳戶（`docs.paper`）與積木策略（`docs.blocks`）也在 `userdata.db`。
 
-`theme`（dark/light）、`ui_scale`（1.0/1.25/1.5）、`novice`、`fee_discount`（0.28 = 2.8 折）、`min_fee`、`odd_min_fee`、`slippage`、`finmind_token`、`telegram_token`、`telegram_chat`、`telegram_auto`、`telegram_portfolio`、`telegram_last`（token 以明文存在本機設定檔）、`last_symbol`、`window`（[x,y,w,h]）、`launch_count`。缺的欄位由 `settings.DEFAULTS` 補。
+`theme`（dark/light）、`ui_scale`（1.0/1.25/1.5）、`simple`、`lite_days`（5/15/60）、`fee_discount`（0.28 = 2.8 折）、`min_fee`、`odd_min_fee`、`slippage`、`finmind_token`、`telegram_token`、`telegram_chat`、`telegram_auto`、`telegram_portfolio`、`telegram_last`（token 以明文存在本機設定檔）、`last_symbol`、`window`（[x,y,w,h]）、`launch_count`。缺的欄位由 `settings.DEFAULTS` 補。
 
 ## 7. 測試
 - `run_tests.bat`（或 `.venv\Scripts\python.exe -m pytest`）。`NO_PAUSE=1` 可跳過結尾 pause。測試不連網。
@@ -226,7 +236,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - **`.bat` 一定要 CRLF**：LF 換行加上中文，cmd.exe 會把行切碎當指令執行。用腳本改寫 bat 時要保留換行；`.gitattributes` 與 `test_packaging.py` 有守。
 - 盤中成交量是累計到目前為止，不能拿來跟整天均量比；體檢卡在盤中改標「盤中累計量」。
 - `register_theme_callback` 遇到 Qt 內建方法（如 `widget.update`）不能用 `WeakMethod`，改用 weakref 包裝。
-- 程式結束時 `novice` 單例可能比 widget 先被銷毀，斷開訊號時要吞 `RuntimeError`。
+- 自訂內容的 `QPushButton`（`PickItem`）要覆寫 `sizeHint()`，否則高度只照按鈕文字算、內容被壓扁。
 - 刻意不做：放空、槓桿、當沖回測（目標使用者是新手長期投資）；不使用 FinMind 付費資料集；不在畫面上給「買 / 賣」指令式建議，只列出符合條件的觀察名單與歷史統計；不做「把今天的熱門股回放過去」的假績效（倖存者偏差太大）。
 
 ## 9. 變更紀錄
@@ -245,6 +255,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 2026-12-23：v0.6.1 移除法人買超的排名加分（實驗沒過關），法人買賣超只顯示在理由與風險。部署步驟失敗時自動重試一次。
 - 2026-12-23：v0.7.0 推薦排行（綜合分數）、剔除處置 / 全額交割 / 量能不足、EPS 入理由與風險、預算可買股數、持股跌破季線與虧損提醒。
 - 2026-12-24：v0.7.1 推薦個股加「賺賠試算」（各漲跌幅賺賠金額，`CostModel.ladder`）與「計入手續費與稅」開關，兩邊一致。
+- 2026-12-24：v0.9.0 簡易版（5 檔、金額試算、漲跌機率）、推薦排行左清單右明細、以「簡易 / 完整」取代小白模式。
 - 2026-12-24：v0.8.0 排名標示「未通過歷史驗證」（`screener.TOP_WARNING`，排行 v2）；夏普值改每日超額報酬算法
   （`metrics.sharpe_ratio`）；追蹤 / 回算成本改用 `CostModel.round_trip_rate`（0.585% → 0.685%，含滑價）；EPS 換到目前股數
   基準（`earnings.restate`，修分割後的誤判）；修網頁寬螢幕版面（排行卡被擠到第三欄）；研究檔案放進 `research/`。

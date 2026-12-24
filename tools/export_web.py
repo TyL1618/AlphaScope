@@ -94,6 +94,8 @@ def build_picks(scan: dict) -> dict:
                   **{k: scan[k] for k in ("scanned_at", "session", "data_date", "analysed")},
                   "method": screener.method_steps(scan.get("market_total"), scan.get("universe", daily.UNIVERSE_SIZE)),
                   "excluded": len(scan.get("excluded") or []), "warnings_ok": scan.get("warnings_ok", True),
+                  "lite": {"count": screener.LITE_COUNT, "days": screener.LITE_DAYS, "warning": screener.LITE_WARNING,
+                           "odds_short": screener.LITE_ODDS_SHORT, "odds_detail": screener.LITE_ODDS_DETAIL},
                   "lists": [{"key": "top", "title": screener.TOP_TITLE, "items": scan["lists"].get("top", []),
                              "rule": screener.TOP_RULE, "warning": screener.TOP_WARNING, "note": screener.TOP_HISTORY,
                              "watch": "", "history": None}]

@@ -19,7 +19,7 @@ function el(tag, props = {}, ...kids) {
 
 const tabHooks = {};          // 分頁名稱 -> 切到該頁時要做的事（各功能的 .js 註冊）
 
-const SETTINGS_DEFAULT = { discount: 10, min_fee: 20, odd_min_fee: 1, slippage: 0.05, token: "", scale: 100, novice: true };
+const SETTINGS_DEFAULT = { discount: 10, min_fee: 20, odd_min_fee: 1, slippage: 0.05, token: "", scale: 100 };
 function getSettings() {
   try { return { ...SETTINGS_DEFAULT, ...JSON.parse(localStorage.getItem("settings") || "{}") }; }
   catch (e) { return { ...SETTINGS_DEFAULT }; }
@@ -42,7 +42,6 @@ function pickFile(onText) {
 function applySettings() {
   const s = getSettings();
   document.documentElement.style.fontSize = s.scale + "%";          // 版面用 rem，字和欄位一起放大
-  document.documentElement.dataset.novice = s.novice ? "on" : "off";
   document.dispatchEvent(new Event("themechange"));                 // 圖表重畫
 }
 
@@ -71,12 +70,11 @@ function help(id) {
   });
 }
 
-// 次要說明收合起來（▶ 點開變 ▼）。裡面全是白話說明的，進階模式整塊不顯示。
+// 次要說明收合起來（▶ 點開變 ▼）
 function fold(label, ...kids) {
   const body = kids.flat().filter(Boolean);
   if (!body.length) return null;
-  const soft = body.every((k) => k.classList && k.classList.contains("explain"));
-  return el("details", { class: soft ? "fold soft" : "fold" }, el("summary", { text: label }), ...body);
+  return el("details", { class: "fold" }, el("summary", { text: label }), ...body);
 }
 
 const card = (title, termId, ...kids) =>
@@ -246,8 +244,9 @@ function renderPicks(d) {
       table.replaceChildren(...ladderBody(price));
     }
   };
-  budget.addEventListener("input", () => { localStorage.setItem("budget", budget.value || "0"); refresh(); });
-  withCosts.addEventListener("change", () => { localStorage.setItem("withCosts", withCosts.checked ? "1" : "0"); refresh(); });
+  const refreshList = () => { for (const b of box.querySelectorAll(".pick-item")) b.fill(); };
+  budget.addEventListener("input", () => { localStorage.setItem("budget", budget.value || "0"); refresh(); refreshList(); });
+  withCosts.addEventListener("change", () => { localStorage.setItem("withCosts", withCosts.checked ? "1" : "0"); refresh(); refreshList(); });
   const sizeParts = (p) => {
     const exitPrice = p.plan ? p.plan.exit_price : null;
     const node = el("div", { class: "size num", text: sizeText(p.close, exitPrice) });
@@ -270,7 +269,7 @@ function renderPicks(d) {
     const ranked = list.key === "top";
     const rows = list.items.map((p, n) => {
       const [size, table] = sizeParts(p);
-      return el("div", {},
+      return el("div", { "data-id": p.id },
       el("div", { class: "row" },
         el("strong", { text: (ranked ? `${n + 1}. ` : "") + `${p.id}　${p.name}` }),
         el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　${pct(p.chg_pct)}` })),
@@ -295,9 +294,49 @@ function renderPicks(d) {
         list.watch ? el("p", { class: "muted", text: "觀察期：" + list.watch }) : null),
       list.history ? pastBlock(list.history) : null,
       !rows.length ? el("p", { class: "muted", text: "目前沒有符合條件的股票。" })
-        : ranked ? el("div", { class: "list" }, ...rows)
+        : ranked ? splitView(list.items, rows)
           : fold(`看 ${rows.length} 檔`, el("div", { class: "list" }, ...rows))));
   }
+}
+
+// 左邊一列一檔、右邊是選中那檔的明細（寬螢幕）；手機上左邊清單藏起來，全部卡片照舊
+const wide = () => matchMedia("(min-width: 900px)").matches;
+let picked = null;
+
+function splitView(items, details) {
+  const buttons = items.map((p, n) => {
+    const size = el("span", { class: "muted num pick-size" });
+    const b = el("button", { type: "button", class: "pick-item", "data-id": p.id, click: () => choose(p.id) },
+      el("strong", { text: `${n + 1}. ${p.id}　${p.name}` }),
+      el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　${pct(p.chg_pct)}` }),
+      size);
+    b.fill = () => {
+      const q = position(getBudget(), p.close, null, getWithCosts());
+      size.textContent = q.shares ? `可買 ${q.shares.toLocaleString("en-US")} 股` : "買不到 1 股";
+    };
+    b.fill();
+    return b;
+  });
+  const view = el("div", { class: "split" },
+    el("div", { class: "master" }, ...buttons),
+    el("div", { class: "list" }, ...details));
+  mark(view, items.some((p) => p.id === picked) ? picked : items[0].id);
+  return view;
+}
+
+function mark(view, id) {
+  for (const b of view.querySelectorAll(".pick-item")) b.setAttribute("aria-pressed", String(b.dataset.id === id));
+  for (const node of view.querySelectorAll(".list > div")) {
+    const on = node.dataset.id === id;
+    node.classList.toggle("sel", on);
+    if (on && wide()) for (const d of node.querySelectorAll("details")) d.open = true;
+  }
+}
+
+function choose(id) {
+  picked = id;
+  const view = document.querySelector("#picks .split");
+  if (view) mark(view, id);
 }
 
 let eventData = null;
@@ -365,7 +404,10 @@ const tabFromHash = () => (document.querySelector(`nav button[data-tab="${locati
 
 // remember：寫進瀏覽紀錄（返回鍵回上一頁、重新載入後停在同一頁）
 function showTab(name, remember = true) {
-  if (remember && name !== tabFromHash()) history.pushState(null, "", name === "app" ? location.pathname : "#" + name);
+  // 簡易版的「沒有 # 網址」是清單本身，所以從簡易版點進市場總覽要寫成 #app
+  const hash = name === "app" && getMode() === "full" ? "" : "#" + name;
+  if (remember && location.hash !== hash) history.pushState(null, "", hash || location.pathname);
+  setShell(false);
   for (const btn of document.querySelectorAll("nav button")) {
     const on = btn.dataset.tab === name;
     btn.setAttribute("aria-pressed", String(on));
@@ -382,6 +424,7 @@ for (const btn of document.querySelectorAll("nav button")) btn.addEventListener(
 async function load() {
   await loadGlossary();                       // 先載名詞，各頁畫面上的「?」才會出現
   loadExtra("picks", "picks.json", renderPicks);
+  loadExtra("lite", "picks.json", renderLite);
   loadExtra("tracking", "tracking.json", renderTracking);
   loadExtra("events", "events.json", renderEvents);
   try {
@@ -410,5 +453,5 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) load
 applySettings();
 window.addEventListener("DOMContentLoaded", () => {         // 等其他 .js 都載完
   load();
-  if (tabFromHash() !== "app") showTab(tabFromHash(), false);
+  route();
 });

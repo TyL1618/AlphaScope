@@ -359,6 +359,12 @@ QPushButton[cls="help"] {{
 }}
 QPushButton[cls="help"]:hover {{ background: {c.ACCENT_DIM}; color: {c.BG_BASE}; border-left: 1px solid {c.ACCENT_DIM}; }}
 
+QPushButton[cls="chip"] {{ background: transparent; border: 1px solid {c.BORDER}; border-radius: 14px; color: {c.TEXT_SECONDARY}; padding: 4px 14px; }}
+QPushButton[cls="chip"]:checked {{ border: 1px solid {c.ACCENT}; color: {c.ACCENT}; }}
+QPushButton[cls="pick"] {{ background: transparent; border: 1px solid {c.BORDER}; border-radius: 8px; padding: 0; }}
+QPushButton[cls="pick"]:hover {{ border: 1px solid {c.ACCENT}; }}
+QPushButton[cls="pick"]:checked {{ background: {rgba(c.ACCENT, 0.12)}; border: 1px solid {c.ACCENT}; }}
+
 QPushButton[cls="nav"] {{
     background: transparent; border: none; border-left: 3px solid transparent; border-radius: 0;
     color: {c.TEXT_SECONDARY}; text-align: left; padding: 10px 16px; font-size: {f.MD}pt; min-height: 24px;

@@ -162,8 +162,6 @@ def check_backup(text: str) -> str:
         assert data["type"] == "alphascope-backup"
         settings = {k: float(data["settings"][k]) for k, (lo, hi) in SETTING_KEYS.items()
                     if k in data.get("settings", {}) and lo <= float(data["settings"][k]) <= hi}
-        if "novice" in data.get("settings", {}):
-            settings["novice"] = bool(data["settings"]["novice"])
     except (ValueError, KeyError, TypeError, AssertionError) as e:
         raise ValueError("這不是 AlphaScope 網頁版的備份檔，或內容已損壞") from e
     holdings = portfolio.load_holdings(text)

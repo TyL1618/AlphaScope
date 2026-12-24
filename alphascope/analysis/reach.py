@@ -121,6 +121,30 @@ def chance(p: float) -> str:
     return "<1%" if p < 0.01 else f"{p:.0%}"
 
 
+ODDS_PCT = 0.10                       # 簡易版只講「漲 10%」和「跌 10%」
+
+
+def in_ten(p: float) -> str:
+    """機率改成小白看得懂的說法。"""
+    if p < 0.05:
+        return "很少（10 次不到 1 次）"
+    return f"10 次約 {min(10, int(p * 10 + 0.5))} 次"
+
+
+def odds(table: dict | None, close: np.ndarray, pct: float = ODDS_PCT) -> list[dict]:
+    """每個期間裡「曾經漲到 / 跌到 pct」的歷史比例；算不出來回傳空清單。"""
+    r = lookup(table, close)
+    if not r["ok"]:
+        return []
+    out = []
+    for row in r["rows"]:
+        up = next(u["prob"] for u in row["up"] if u["pct"] == pct)
+        down = next(d["prob"] for d in row["down"] if d["pct"] == pct)
+        out.append({"days": row["days"], "label": row["label"], "up": up, "down": down,
+                    "up_text": in_ten(up), "down_text": in_ten(down)})
+    return out
+
+
 def lookup(table: dict | None, close: np.ndarray) -> dict:
     """給畫面用的資料。close：到最新一天的收盤價。"""
     vol = volatility(close)

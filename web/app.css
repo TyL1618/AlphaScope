@@ -30,7 +30,8 @@ h1 button {
   background: linear-gradient(90deg, #4d9fff, #a855f7, #ff5fa2);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-#pageName { flex: 1; text-align: right; }
+#pageName { flex: 1; min-width: 0; text-align: right; white-space: nowrap; overflow: hidden; }
+@media (max-width: 420px) { h1 { font-size: 1.2rem; } header { gap: 7px; } #pageName { font-size: .85rem; } }
 button.icon { min-width: 40px; padding: 0 10px; border-radius: 12px; flex: none; }
 button { cursor: pointer; }
 h2 { font-size: 1rem; color: var(--accent); margin: 0 0 8px; }
@@ -133,7 +134,6 @@ textarea {
 .review summary { font-size: .9rem; }
 .heat td { text-align: center; padding: 6px 4px; font-size: .8rem; min-width: 34px; }
 .heat td.current { outline: 2px solid var(--text); outline-offset: -2px; font-weight: 700; }
-:root[data-novice="off"] .explain:not(.keep), :root[data-novice="off"] details.soft { display: none; }
 .wide-input { width: 100%; }
 .cond { border: 1px solid var(--border); border-radius: 12px; padding: 8px 10px; margin: 8px 0; }
 .condhead { display: flex; gap: 8px; align-items: center; }
@@ -156,8 +156,10 @@ textarea {
   #picks > p, #picks > details, #picks > .controls, #picks > .card.ranked { grid-column: 1 / -1; margin: 0; }
   #picks > span:empty { display: none; }
   #picks > .controls { display: flex; flex-wrap: wrap; gap: 32px; }
-  .card.ranked > .list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 24px; align-items: start; }
-  .card.ranked > .list > div:first-child { border-top: 1px solid var(--border); }
+  .split { display: grid; grid-template-columns: minmax(19rem, 26rem) minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 8px; }
+  .split > .master { display: flex; flex-direction: column; gap: 4px; }
+  .split > .list > div { display: none; }
+  .split > .list > div.sel { display: block; border-top: 0; padding-top: 0; }
   #picks > .card { margin: 0; }
   #portfolio:not([hidden]) { display: grid; grid-template-columns: minmax(0, 23.75rem) minmax(0, 1fr); column-gap: 16px; align-items: start; }
   #portfolio > p { grid-column: 1 / -1; }
@@ -174,4 +176,29 @@ textarea {
   .searchrow { max-width: 560px; }
   #calc:not([hidden]) { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: 16px; align-items: start; }
   #calcBody > .card:first-child, #calcForm { margin-top: 12px; }
+}
+
+/* 完整版排行的左側清單（寬螢幕才顯示） */
+.split > .master { display: none; }
+.pick-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; text-align: left; padding: 6px 12px; border-radius: 10px; }
+.pick-item strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-item .pick-size { grid-column: 1 / -1; }
+.pick-item[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+@media (min-width: 900px) { .split > .master { display: flex; } }
+
+/* 簡易版 */
+button.mode { flex: none; min-height: 34px; padding: 3px 12px; font-size: .9rem; border-color: var(--accent); color: var(--accent); }
+.lite-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; }
+.lite-controls .chips { align-items: center; }
+.lite-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 12px; margin: 8px 0; }
+.lite-cards .card { margin: 0; }
+.lite-buy { margin: 8px 0; }
+.lite-line { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) auto; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+.lite-foot { align-items: center; margin-top: 8px; }
+.lite-foot button { flex: none; }
+.split > .list > div { scroll-margin-top: calc(4.5rem + env(safe-area-inset-top)); }   /* 不被頂列蓋住 */
+@media (min-width: 1100px) {            /* 右側明細：試算在左，理由和風險在右，不用一直捲 */
+  .split .list > div.sel .folds { display: grid; grid-template-columns: 21rem minmax(0, 1fr); column-gap: 24px; align-items: start; }
+  .split .list > div.sel .folds > details:first-child { grid-row: 1 / span 3; }
+  .split .list > div.sel .folds > details:not(:first-child) { grid-column: 2; }
 }

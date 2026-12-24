@@ -6,9 +6,10 @@ const menu = $("menu");
 $("menuBtn").addEventListener("click", () => menu.showModal());
 menu.addEventListener("click", (e) => { if (e.target === menu) menu.close(); });      // 點旁邊關閉
 for (const btn of menu.querySelectorAll("nav button")) btn.addEventListener("click", () => menu.close());
-$("homeBtn").addEventListener("click", () => { showTab("app"); window.scrollTo(0, 0); });
+$("homeBtn").addEventListener("click", () => { goHome(); window.scrollTo(0, 0); });
+$("modeBtn").addEventListener("click", () => { toggleMode(); window.scrollTo(0, 0); });
 
-window.addEventListener("popstate", () => showTab(tabFromHash(), false));
+window.addEventListener("popstate", () => route());
 
 /* ───── 只有按鈕與欄位有反應：不能選字、長按不跳選單、圖片拖不走 ───── */
 const editable = (node) => node instanceof Element && node.closest("input:not([type=checkbox]), textarea, select");

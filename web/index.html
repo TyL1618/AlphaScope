@@ -20,6 +20,7 @@
   <button id="menuBtn" type="button" class="icon" aria-label="開啟選單">☰</button>
   <h1><button id="homeBtn" type="button" aria-label="回市場總覽">AlphaScope</button></h1>
   <span id="pageName" class="muted">市場總覽</span>
+  <button id="modeBtn" type="button" class="mode">完整版</button>
   <button id="themeBtn" type="button" class="icon" aria-label="切換亮色或暗色">◐</button>
 </header>
 <dialog id="menu">
@@ -37,6 +38,7 @@
   </nav>
 </dialog>
 <p id="updated" class="muted">載入中…</p>
+<main id="lite" hidden></main>
 <main id="app"></main>
 <main id="picks" hidden></main>
 <main id="tracking" hidden></main>
@@ -63,6 +65,7 @@
   <form method="dialog" class="chips"><button type="submit">知道了</button><button type="submit" id="sheetMore">看完整解釋</button></form>
 </dialog>
 <script src="app.js"></script>
+<script src="lite.js"></script>
 <script src="charts.js"></script>
 <script src="analysis.js"></script>
 <script src="paper.js"></script>

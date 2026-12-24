@@ -1,35 +1,16 @@
 """共用小元件：卡片、名詞連結、說明框、數字磚、白話體檢卡、頁首、股票搜尋框。
-
-「小白模式」：ExplainLabel 在小白模式顯示、進階模式隱藏（設定頁切換，全程式即時生效）。
 """
 from __future__ import annotations
 
 import math
-import weakref
 
-from PyQt6.QtCore import QObject, QStringListModel, Qt, pyqtSignal
+from PyQt6.QtCore import QStringListModel, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
 from PyQt6.QtWidgets import (QCompleter, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                              QPushButton, QSizePolicy, QTextBrowser, QVBoxLayout, QWidget)
 
 from alphascope import glossary
 from alphascope.theme import Colors, Fonts, change_color, register_theme_callback, register_themed
-
-
-# ───────────────── 小白模式 ─────────────────
-class _Novice(QObject):
-    changed = pyqtSignal(bool)
-
-    def __init__(self):
-        super().__init__()
-        self.on = True
-
-    def set(self, on: bool):
-        self.on = bool(on)
-        self.changed.emit(self.on)
-
-
-novice = _Novice()
 
 
 def repolish(w: QWidget) -> None:
@@ -67,31 +48,17 @@ def hline() -> QFrame:
 
 
 class ExplainLabel(QLabel):
-    """白話說明框：小白模式顯示、進階模式隱藏。"""
+    """白話說明框：有文字才顯示。"""
 
-    def __init__(self, text: str = "", role: str = "explain", always: bool = False):
+    def __init__(self, text: str = "", role: str = "explain"):
         super().__init__(text)
         self.setProperty("role", role)
         self.setWordWrap(True)
         self.setTextFormat(Qt.TextFormat.RichText)
         self.setOpenExternalLinks(False)
         self.linkActivated.connect(_open_term_link)
-        self._always = always
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-        if not always:
-            ref = weakref.ref(self)
-
-            def _apply(on):
-                w = ref()
-                if w is not None:
-                    try:
-                        w._set_shown(on and bool(w.text()))
-                    except RuntimeError:
-                        pass
-            novice.changed.connect(_apply)
-            self.destroyed.connect(lambda *_: _safe_disc_novice(_apply))
-            self._apply_novice = _apply
-        self._set_shown((novice.on or always) and bool(text))
+        self._set_shown(bool(text))
 
     def _set_shown(self, want: bool):
         """還沒放進版面（沒有 parent）時絕不能 setVisible(True)：沒有 parent 的 widget 一 show 就變成獨立小視窗，
@@ -111,15 +78,7 @@ class ExplainLabel(QLabel):
 
     def setText(self, text: str):
         super().setText(text)
-        self._set_shown((novice.on or self._always) and bool(text))
-
-
-def _safe_disc_novice(fn):
-    """程式結束時 novice 可能比 widget 先被銷毀，存取 novice.changed 會丟 RuntimeError，一起吞掉。"""
-    try:
-        novice.changed.disconnect(fn)
-    except (TypeError, RuntimeError):
-        pass
+        self._set_shown(bool(text))
 
 
 # ───────────────── 名詞彈窗 ─────────────────
