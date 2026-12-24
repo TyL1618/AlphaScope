@@ -2,3 +2,5 @@
 *.bat text eol=crlf
 *.ico binary
 *.png binary
+# 研究檔案照原樣保存（雜湊要對得上），不做換行轉換
+research/** -text

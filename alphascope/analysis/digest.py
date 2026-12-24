@@ -16,7 +16,7 @@ def compose(scan: dict, portfolio: dict | None = None, top: int = TOP) -> str:
     lines = ["AlphaScope 推薦個股", f"資料日期 {scan['data_date']}（{scan.get('session', '')}掃描）"]
     ranked = lists.get("top") or []
     if ranked:
-        lines += ["", f"【{screener.TOP_TITLE}】前 {min(len(ranked), 5)} 名"]
+        lines += ["", f"【{screener.TOP_TITLE}】前 {min(len(ranked), 5)} 名", screener.TOP_WARNING]
         lines += [f"{n}. {p['id']} {p['name']}　{p['close']:,.2f}（{p['chg_pct']:+.1%}）" for n, p in enumerate(ranked[:5], 1)]
     for key, (title, _rule) in screener.LISTS.items():
         items = lists.get(key) or []

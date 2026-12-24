@@ -176,7 +176,7 @@ class StockPage(QWidget):
         cv = QVBoxLayout(self.compare_box)
         cv.setContentsMargins(0, 0, 0, 0)
         cv.addWidget(W.label("買進後掛著這個價賣，到了就成交，沒到就在期滿時賣掉。「最後有賺」＝照這樣做，賣掉時是賺錢的比例；"
-                             "「平均每次」＝賺的賠的全部平均，已扣手續費與證交稅。幾乎到不了的價位不列。", "muted", wrap=True))
+                             "「平均每次」＝賺的賠的全部平均，已扣手續費、證交稅與滑價。幾乎到不了的價位不列。", "muted", wrap=True))
         self.compare_table = table(["掛賣在", "最後有賺", "平均每次"], 205)
         cv.addWidget(self.compare_table)
         self.reach_hold = W.label("", wrap=True)

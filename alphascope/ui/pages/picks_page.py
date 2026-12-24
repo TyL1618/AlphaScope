@@ -246,9 +246,10 @@ class PicksPage(QWidget):
         v = QVBoxLayout(w)
         v.setSpacing(8)
         v.addWidget(W.label(screener.TOP_RULE, "secondary", wrap=True))
-        warn = W.label(screener.TOP_HISTORY, wrap=True)
+        warn = W.label(screener.TOP_WARNING, bold=True, wrap=True)
         register_themed(warn, lambda: f"color: {Colors.WARNING};")
         v.addWidget(warn)
+        v.addWidget(W.label(screener.TOP_HISTORY, "muted", wrap=True))
         self.top_grid = QGridLayout()
         self.top_grid.setSpacing(8)
         for col in (0, 1):
@@ -319,7 +320,7 @@ class PicksPage(QWidget):
         self.track_note = W.label("", "secondary", wrap=True)
         v.addWidget(self.track_note)
         v.addWidget(W.ExplainLabel(
-            "算法：名單出現後「隔天開盤買、持有 5 / 20 / 60 個交易日收盤賣」，扣掉手續費與證交稅（約 0.59%），"
+            "算法：名單出現後「隔天開盤買、持有 5 / 20 / 60 個交易日收盤賣」，扣掉手續費、證交稅與滑價（約 0.69%），"
             "再跟同期間的加權指數比。超過大盤是正的，才代表挑股有比直接買大盤好。"
             "只有收盤定案後的第一次掃描會記錄下來，事後不能修改。"))
         self.sum_table = table(["名單", "持有天數", "筆數", "賺錢比例", "平均報酬", "中位數", "比大盤"], 200)

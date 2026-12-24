@@ -141,7 +141,7 @@ def test_trend_needs_revenue_growth_and_old_rule_is_kept_aside():
 
     scan = {"complete": True, "data_date": "2026-12-23", "lists": lists, "rules": screener.RULES}
     log = tracking.append_log([], scan)
-    assert {(r["list"], r["rules"]) for r in log} == {("trend", "v4"), ("top", "v1"), ("trend_v1", "v1")}
+    assert {(r["list"], r["rules"]) for r in log} == {("trend", "v4"), ("top", "v2"), ("trend_v1", "v1")}
     old = {"data_date": "2026-12-22", "list": "trend", "symbol": "1101", "market": "twse", "rules": "v1"}
     assert {r["list"] for r in tracking.evaluate(log + [old], {}, None)} == {"trend", "top", "trend_v1"}
     assert tracking.evaluate([old], {}, None)[0]["list"] == "trend_v1"
@@ -172,7 +172,7 @@ def test_full_scan_applies_revenue_and_survives_its_failure(monkeypatch):
     monkeypatch.setattr(exchange, "market_snapshot", lambda: rows)
     monkeypatch.setattr(exchange, "trading_warnings", lambda today: ({}, []))
     from alphascope.data import earnings
-    monkeypatch.setattr(earnings, "latest", lambda day: ("2026Q3", {"1101": (2.0, 0.5), "1102": (-1.0, -2.0)}))
+    monkeypatch.setattr(earnings, "latest", lambda day, splits=None: ("2026Q3", {"1101": (2.0, 0.5), "1102": (-1.0, -2.0)}))
     monkeypatch.setattr(daily, "fetch_histories", lambda syms: {s: hist for s in syms})
     for name in ("institutional_twse", "institutional_tpex", "valuations"):
         monkeypatch.setattr(exchange, name, lambda *a: {})
@@ -313,3 +313,45 @@ def test_web_position_matches_python():
         assert [s["profit"] for s in steps] == pytest.approx([s["profit"] for s in ladder])
         assert got["shares"] == want["shares"] and got["cost"] == pytest.approx(want["cost"])
         assert got["loss"] == (None if want["loss"] is None else pytest.approx(want["loss"]))
+
+
+def test_eps_is_restated_to_the_current_share_basis():
+    from alphascope.data import earnings
+
+    # 2026Q3（11/15 公告）比 2025Q3；中間 2026-09-02 一股拆三股 -> 去年的 9 元等於現在的 3 元
+    split = [("2026-09-02", 3.0)]
+    assert earnings.restate(4.0, 9.0, split, 2026, 3) == pytest.approx((4.0, 1.0))
+    assert earnings.restate(4.0, 9.0, [], 2026, 3) == pytest.approx((4.0, -5.0))
+    # 分割發生在本期公告之後：兩期都要換算
+    assert earnings.restate(12.0, 9.0, [("2026-12-01", 3.0)], 2026, 3) == pytest.approx((4.0, 1.0))
+    # 去年公告之前的分割跟這次比較無關
+    assert earnings.restate(4.0, 3.0, [("2025-08-01", 2.0)], 2026, 3) == pytest.approx((4.0, 1.0))
+    assert earnings.restate(6.0, None, split + [("2026-12-01", 2.0)], 2026, 3) == (3.0, None)
+
+
+def test_one_year_history_still_carries_older_splits(monkeypatch):
+    from alphascope import daily
+    from alphascope.data import sources
+
+    asked = []
+    rows = [((dt.date(2024, 12, 24) + dt.timedelta(days=n)).isoformat(), 1.0, 1.0, 1.0, 1.0, 1.0) for n in range(731)]
+    monkeypatch.setattr(sources, "yahoo_chart",
+                        lambda sym, range_=None: asked.append(range_) or {"rows": rows, "splits": [("2025-11-20", 2.0)]})
+    h = daily.yahoo_history("1101.TW")
+    assert asked == ["2y"] and h["dates"][-1] == rows[-1][0] and h["dates"][0] == "2025-12-24"
+    assert h["splits"] == [("2025-11-20", 2.0)] and len(h["close"]) == len(h["dates"])
+
+
+def test_tracking_cost_matches_backtest_cost_model():
+    from alphascope.backtest.costs import CostModel
+
+    assert ROUND_TRIP_COST == CostModel().round_trip_rate("stock") == pytest.approx(0.00685)
+
+
+def test_ranking_is_labelled_as_unverified():
+    from alphascope.analysis import digest
+
+    assert "未通過" in screener.TOP_WARNING
+    pick = {"id": "1101", "name": "台泥", "close": 30.0, "chg_pct": 0.01}
+    text = digest.compose({"data_date": "2026-12-24", "lists": {"top": [pick]}})
+    assert screener.TOP_WARNING in text

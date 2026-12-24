@@ -153,7 +153,11 @@ textarea {
   #app > h2, #app > .grid { grid-column: 1 / -1; }
   #app > .grid { grid-template-columns: repeat(5, 1fr); }
   #picks:not([hidden]) { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: start; }
-  #picks > p, #picks > details { grid-column: 1 / -1; margin: 0; }
+  #picks > p, #picks > details, #picks > .controls, #picks > .card.ranked { grid-column: 1 / -1; margin: 0; }
+  #picks > span:empty { display: none; }
+  #picks > .controls { display: flex; flex-wrap: wrap; gap: 32px; }
+  .card.ranked > .list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 24px; align-items: start; }
+  .card.ranked > .list > div:first-child { border-top: 1px solid var(--border); }
   #picks > .card { margin: 0; }
   #portfolio:not([hidden]) { display: grid; grid-template-columns: minmax(0, 23.75rem) minmax(0, 1fr); column-gap: 16px; align-items: start; }
   #portfolio > p { grid-column: 1 / -1; }

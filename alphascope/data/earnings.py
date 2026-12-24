@@ -53,8 +53,36 @@ def latest_season(day: str) -> tuple[int, int]:
     raise ValueError(day)
 
 
-def latest(day: str) -> tuple[str, dict[str, tuple[float, float | None]]]:
-    """(季別標籤, {代號: (累計 EPS, 比去年同期多幾元或 None)})。"""
+def available_date(year: int, q: int) -> str:
+    """這一季的季報最晚公告完、可以拿來用的日期。"""
+    add, md = AVAILABLE[q]
+    return f"{year + add}-{md}"
+
+
+def share_factor(splits: list, after: str, upto: str = "9999") -> float:
+    """(after, upto] 之間股數變成幾倍。splits：[(日期, 倍數)]，分割、配股大於 1，減資小於 1。"""
+    out = 1.0
+    for day, ratio in splits:
+        if after < day <= upto and ratio > 0:
+            out *= ratio
+    return out
+
+
+def restate(now: float, old: float | None, splits: list, year: int, q: int) -> tuple[float, float | None]:
+    """把 (本期累計 EPS, 比去年同期多幾元) 換到目前的股數基準。
+
+    公告的 EPS 是當時的股數算的，股價卻是分割後的：不換算的話，EPS 增減和「佔股價幾 %」都會算錯。
+    """
+    since = share_factor(splits, available_date(year, q))          # 本期公告之後的股數變動
+    if old is None:
+        return now / since, None
+    between = share_factor(splits, available_date(year - 1, q), available_date(year, q))
+    return now / since, (now - old / between) / since
+
+
+def latest(day: str, splits: dict[str, list] | None = None) -> tuple[str, dict[str, tuple[float, float | None]]]:
+    """(季別標籤, {代號: (累計 EPS, 比去年同期多幾元或 None)})，有給 splits 就換到目前的股數基準。"""
     y, q = latest_season(day)
     now, old = season(y, q), season(y - 1, q)
-    return f"{y}Q{q}", {sid: (v, v - old[sid] if sid in old else None) for sid, v in now.items()}
+    splits = splits or {}
+    return f"{y}Q{q}", {sid: restate(v, old.get(sid), splits.get(sid, []), y, q) for sid, v in now.items()}

@@ -263,8 +263,9 @@ function renderPicks(d) {
       el("p", { class: "explain", text: "這是照固定規則篩出的研究清單，不是買賣建議。看股價、成交量、月營收、EPS，不看新聞、沒用 AI。" }),
       ...(d.method || []).map((t) => el("p", { class: "muted", text: t }))),
     d.headline ? fold("⚠ 過去回算：沒有比隨便挑一天買好", el("p", { class: "warn", text: d.headline })) : el("span"),
-    el("label", { class: "budget" }, el("span", { text: "一筆預算（元）" }), budget),
-    el("label", { class: "budget" }, el("span", { text: "計入手續費與稅" }), withCosts));
+    el("div", { class: "controls" },
+      el("label", { class: "budget" }, el("span", { text: "一筆預算（元）" }), budget),
+      el("label", { class: "budget" }, el("span", { text: "計入手續費與稅" }), withCosts)));
   for (const list of d.lists) {
     const ranked = list.key === "top";
     const rows = list.items.map((p, n) => {
@@ -286,10 +287,11 @@ function renderPicks(d) {
         el("button", { type: "button", text: "看分析 →", click: () => openStock(p.id) }),
         el("button", { type: "button", text: "模擬買進 →", click: () => openPaper(p.id) })));
     });
-    box.append(el("section", { class: "card" },
+    box.append(el("section", { class: ranked ? "card ranked" : "card" },
       el("h2", { text: list.title }),
+      list.warning ? el("p", { class: "warn", text: list.warning }) : null,
       fold(ranked ? "怎麼排的、過去表現" : "篩選條件與觀察期",
-        list.note ? el("p", { class: "warn", text: list.note }) : null, el("p", { class: "muted", text: list.rule }),
+        list.note ? el("p", { class: "muted", text: list.note }) : null, el("p", { class: "muted", text: list.rule }),
         list.watch ? el("p", { class: "muted", text: "觀察期：" + list.watch }) : null),
       list.history ? pastBlock(list.history) : null,
       !rows.length ? el("p", { class: "muted", text: "目前沒有符合條件的股票。" })
@@ -337,7 +339,7 @@ function renderTracking(t) {
       fold("什麼時候會有？", el("p", { class: "muted", text: "每個交易日收盤後記下當天的推薦個股，滿 5 個交易日後開始看得到結果。" })));
   } else {
     body.push(el("p", { class: "muted", text: `${t.since} 起 ${t.count} 筆，${t.matured} 筆滿 5 個交易日` }),
-      fold("怎麼算的？", el("p", { class: "muted", text: `推薦隔天開盤買、持有 N 天收盤賣，扣手續費與證交稅。名稱後面有 * 的是趨勢偏強舊規則 v1（不看營收）挑的，只拿來對照。${t.matured < 30 ? "樣本少於 30 筆時，數字參考價值很低。" : ""}` })));
+      fold("怎麼算的？", el("p", { class: "muted", text: `推薦隔天開盤買、持有 N 天收盤賣，扣手續費、證交稅與滑價。名稱後面有 * 的是趨勢偏強舊規則 v1（不看營收）挑的，只拿來對照。${t.matured < 30 ? "樣本少於 30 筆時，數字參考價值很低。" : ""}` })));
     if (t.summary.length) {
       body.push(tbl(["名單", "持有", "筆數", "賺錢比例", "中位數", "比大盤"],
         t.summary.map((s) => [s.title, s.horizon + " 天", String(s.n), (s.win * 100).toFixed(0) + "%", pctOr(s.median), pctOr(s.excess)])));

@@ -18,3 +18,5 @@ logs/
 # 注意：*.spec 不可被忽略（打包設定要進版控）
 # 手機版資料由 GitHub Actions 產生後直接部署，不進版控
 /web/data/
+# 研究用的下載快取
+research/**/cache/

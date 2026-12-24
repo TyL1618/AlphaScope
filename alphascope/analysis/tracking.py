@@ -1,6 +1,6 @@
 """推薦績效追蹤（純函式）：名單出現後，照「隔天開盤買、持有 N 個交易日收盤賣」算實際結果。
 
-扣掉一次買賣的手續費與證交稅，並跟同期間的加權指數比。只用名單日之後的價格，不會偷看。
+扣掉一次買賣的手續費、證交稅與滑價，並跟同期間的加權指數比。只用名單日之後的價格，不會偷看。
 """
 from __future__ import annotations
 
@@ -9,9 +9,11 @@ import datetime as dt
 import numpy as np
 
 from alphascope.analysis.screener import OLD_TREND, TRACKED
+from alphascope.backtest.costs import CostModel
 
 HORIZONS = (5, 20, 60)
-ROUND_TRIP_COST = 0.001425 * 2 + 0.003      # 手續費（未打折）買賣各一次 + 股票證交稅
+# 一買一賣的成本（手續費未打折 + 股票證交稅 + 滑價），跟回測引擎用同一個函式
+ROUND_TRIP_COST = CostModel().round_trip_rate("stock")
 LOG_DAYS = 330                              # 網頁版紀錄保留天數（歷史股價抓一年）
 
 

@@ -1,0 +1,218 @@
+{
+ "zero_volume_top_dates": [
+  [
+   "2026-10-23",
+   571
+  ],
+  [
+   "2024-03-18",
+   152
+  ],
+  [
+   "2024-03-25",
+   143
+  ],
+  [
+   "2024-03-20",
+   119
+  ],
+  [
+   "2024-03-26",
+   111
+  ],
+  [
+   "2024-01-15",
+   51
+  ]
+ ],
+ "zero_volume_total": 1685,
+ "jumps_in_test_period": 225,
+ "jump_samples": [
+  [
+   "2025-01-10",
+   "1752",
+   101.30582334822454
+  ],
+  [
+   "2025-01-13",
+   "1752",
+   -0.9900355871886121
+  ],
+  [
+   "2025-08-27",
+   "4585",
+   0.511543134872418
+  ],
+  [
+   "2024-03-29",
+   "6919",
+   -0.46749228419423317
+  ],
+  [
+   "2024-07-02",
+   "2429",
+   0.41173100452083977
+  ],
+  [
+   "2023-06-30",
+   "2603",
+   -0.39677419354838706
+  ],
+  [
+   "2025-04-10",
+   "6831",
+   0.3666666666666667
+  ],
+  [
+   "2025-04-07",
+   "7769",
+   -0.3329621380846325
+  ]
+ ],
+ "cross_check": [
+  {
+   "sid": "2330",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.0,
+   "open_diff_gt_0.5pct": 0.0009784735812133072
+  },
+  {
+   "sid": "6669",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.9266144814090019,
+   "open_diff_gt_0.5pct": 0.9266144814090019
+  },
+  {
+   "sid": "4763",
+   "days": 1015,
+   "official_days": 1017,
+   "only_official": 1,
+   "only_cache": 8,
+   "close_diff_gt_0.5pct": 0.6433497536945813,
+   "open_diff_gt_0.5pct": 0.6433497536945813
+  },
+  {
+   "sid": "3231",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.0,
+   "open_diff_gt_0.5pct": 0.0009784735812133072
+  },
+  {
+   "sid": "3017",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.08806262230919765,
+   "open_diff_gt_0.5pct": 0.08806262230919765
+  },
+  {
+   "sid": "2891",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.0009784735812133072,
+   "open_diff_gt_0.5pct": 0.0009784735812133072
+  },
+  {
+   "sid": "3661",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.0009784735812133072,
+   "open_diff_gt_0.5pct": 0.0009784735812133072
+  },
+  {
+   "sid": "2357",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.0009784735812133072,
+   "open_diff_gt_0.5pct": 0.0009784735812133072
+  },
+  {
+   "sid": "6139",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.3131115459882583,
+   "open_diff_gt_0.5pct": 0.3131115459882583
+  },
+  {
+   "sid": "2345",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.0,
+   "open_diff_gt_0.5pct": 0.0009784735812133072
+  },
+  {
+   "sid": "2383",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.0,
+   "open_diff_gt_0.5pct": 0.0009784735812133072
+  },
+  {
+   "sid": "2882",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.043052837573385516,
+   "open_diff_gt_0.5pct": 0.043052837573385516
+  },
+  {
+   "sid": "2382",
+   "days": 1022,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.0009784735812133072,
+   "open_diff_gt_0.5pct": 0.0
+  },
+  {
+   "sid": "2887",
+   "days": 1021,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.8961802154750245,
+   "open_diff_gt_0.5pct": 0.8961802154750245
+  },
+  {
+   "sid": "2317",
+   "days": 1021,
+   "official_days": 1024,
+   "only_official": 1,
+   "only_cache": 1,
+   "close_diff_gt_0.5pct": 0.0009794319294809011,
+   "open_diff_gt_0.5pct": 0.0
+  },
+  {
+   "sid": "TAIEX",
+   "days": 1023,
+   "official_days": 1025,
+   "only_official": 0,
+   "only_cache": 0,
+   "close_diff_gt_0.5pct": 0.0,
+   "open_diff_gt_0.5pct": 0.0
+  }
+ ]
+}

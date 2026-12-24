@@ -298,7 +298,7 @@ function reachCards(d) {
       fold("該掛多少賣？比較一下",
         el("p", { class: "muted", text: "買進後掛著這個價賣，到了就成交，沒到就在期滿時賣掉：" }),
         table(["掛賣在", "最後有賺", "平均每次"], compare),
-        el("p", { class: "muted", text: "「最後有賺」＝照這樣做，賣掉時是賺錢的比例。「平均每次」＝賺的賠的全部平均，已扣手續費與證交稅。幾乎到不了的價位不列。" }),
+        el("p", { class: "muted", text: "「最後有賺」＝照這樣做，賣掉時是賺錢的比例。「平均每次」＝賺的賠的全部平均，已扣手續費、證交稅與滑價。幾乎到不了的價位不列。" }),
         el("p", { text: r.verdict })));
   };
   const node = el("section", { class: "card wide" }, el("h2", {}, "買進後碰到各價位的機率"),

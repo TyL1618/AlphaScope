@@ -179,7 +179,7 @@ def summary(history: dict | None, key: str) -> dict | None:
     return {"title": f"歷史回算（{history['start'][:7]} ～ {history['end'][:7]}，上榜 {history['lists'][key]['20']['hold']['n']:,} 次）",
             "columns": ["持有", "賺錢比例", "任意日", "一般結果", "最差一成", "比大盤"],
             "rows": rows, "stops": stops, "verdict": history["verdict"][key],
-            "note": "名單隔天開盤買、持有滿天數收盤賣，已扣手續費與證交稅，不含股利。「任意日」是同一批股票隨便挑一天買；"
+            "note": "名單隔天開盤買、持有滿天數收盤賣，已扣手續費、證交稅與滑價，不含股利。「任意日」是同一批股票隨便挑一天買；"
                     "「一般結果」是中位數；「最差一成」是十次裡最糟那一次的水準；「比大盤」是跟同期加權指數的差距。"
                     "已下市的股票缺資料，實際只會更難。過去不代表未來。"}
 

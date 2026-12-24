@@ -61,12 +61,20 @@ def pick_universe(snapshot: list[dict], size: int = UNIVERSE_SIZE) -> list[dict]
 
 
 def yahoo_history(sym: str, range_: str = "1y") -> dict:
-    """{dates, open, close, volume}，失敗丟 NetError。"""
-    rows = sources.yahoo_chart(sym, range_=range_)["rows"]
+    """{dates, open, close, volume, splits}，失敗丟 NetError。
+
+    一年的資料會多抓一年再截掉：比較 EPS 需要知道「去年同期季報之後」的分割，那超過一年。
+    """
+    chart = sources.yahoo_chart(sym, range_="2y" if range_ == "1y" else range_)
+    rows = chart["rows"]
     if not rows:
         raise NetError(f"{sym} 沒有資料")
+    if range_ == "1y":
+        cut = (dt.date.fromisoformat(rows[-1][0]) - dt.timedelta(days=365)).isoformat()
+        rows = [r for r in rows if r[0] >= cut]
     d, o, _h, _l, c, v = zip(*rows)
-    return {"dates": list(d), "open": np.array(o, float), "close": np.array(c, float), "volume": np.array(v, float)}
+    return {"dates": list(d), "open": np.array(o, float), "close": np.array(c, float), "volume": np.array(v, float),
+            "splits": chart.get("splits", [])}
 
 
 def fetch_histories(syms: dict[str, str], fetch=yahoo_history) -> dict[str, dict]:
@@ -145,7 +153,7 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
 
     progress("抓季報 EPS…")
     try:
-        eps_season, eps = earnings.latest(data_date)
+        eps_season, eps = earnings.latest(data_date, {k: h.get("splits", []) for k, h in hist.items()})
     except NetError as e:
         eps_season, eps = None, None                  # 抓不到：排名少一項，其他照常
         errors.append(str(e))

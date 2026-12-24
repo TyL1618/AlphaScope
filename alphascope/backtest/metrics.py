@@ -55,6 +55,17 @@ def yearly_returns(dates, equity) -> list[tuple[int, float]]:
     return out
 
 
+def sharpe_ratio(returns) -> float:
+    """夏普值：每日超額報酬的平均 ÷ 標準差 × √252。無風險利率先換成日利率；缺值略過。"""
+    r = np.asarray(returns, dtype=float)
+    r = r[np.isfinite(r)]
+    if len(r) < 3:
+        return float("nan")
+    excess = r - ((1 + RISK_FREE) ** (1 / TRADING_DAYS) - 1)
+    sd = float(excess.std(ddof=1))
+    return float(excess.mean() / sd * math.sqrt(TRADING_DAYS)) if sd > 1e-12 else float("nan")
+
+
 def summarize(dates, equity, trades: list | None = None, exposure: float | None = None) -> dict:
     d = np.asarray(dates).astype(str)
     e = np.asarray(equity, dtype=float)
@@ -67,7 +78,7 @@ def summarize(dates, equity, trades: list | None = None, exposure: float | None 
     r = r[np.isfinite(r)]
     vol = float(r.std(ddof=0) * math.sqrt(TRADING_DAYS)) if len(r) > 2 else float("nan")
     c = cagr(e[0], e[-1], yrs)
-    sharpe = (c - RISK_FREE) / vol if vol and vol > 1e-12 and c == c else float("nan")
+    sharpe = sharpe_ratio(r)
     mdd, pi, ti, ri = max_drawdown(e)
     yr = yearly_returns(d, e)
     out.update({

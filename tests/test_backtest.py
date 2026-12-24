@@ -1,5 +1,6 @@
 """回測引擎時序、交易成本、XIRR、定期定額、防呆。"""
 import numpy as np
+import pytest
 
 from alphascope.backtest import engine, guards, invest, metrics, strategies
 from alphascope.backtest.costs import CostModel
@@ -83,3 +84,18 @@ def test_valid_params():
     assert guards.valid_params({"fast": 5, "slow": 20})
     assert not guards.valid_params({"fast": 30, "slow": 20})
     assert not guards.valid_params({"low": 70, "high": 30})
+
+
+def test_sharpe_uses_daily_excess_returns():
+    rf = 1.015 ** (1 / 252) - 1
+    r = np.array([0.01, -0.005, 0.002, 0.007, -0.003])
+    ex = r - rf
+    want = ex.mean() / ex.std(ddof=1) * np.sqrt(252)
+    assert metrics.sharpe_ratio(r) == pytest.approx(want)
+    assert metrics.sharpe_ratio(np.append(r, np.nan)) == pytest.approx(want)          # 缺值略過
+    assert metrics.sharpe_ratio(-np.abs(r)) < 0
+    assert np.isnan(metrics.sharpe_ratio(np.full(10, 0.001)))                         # 沒有波動
+    assert np.isnan(metrics.sharpe_ratio(r[:2]))
+    equity = np.cumprod(np.concatenate([[100.0], 1 + r]))
+    dates = ["2026-01-0%d" % n for n in range(1, 7)]
+    assert metrics.summarize(dates, equity)["sharpe"] == pytest.approx(want)
