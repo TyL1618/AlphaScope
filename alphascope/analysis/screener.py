@@ -196,29 +196,61 @@ def risks(f: dict, val: dict | None, inst: tuple[float, float] | None) -> list[s
     return out
 
 
+def pool_row(s: dict, turnover_rank: int, f: dict, liquidity: float, inst: tuple[float, float] | None,
+             inst_days: int | None, yoy: float | None, profit: float | None, up: float | None,
+             matched: dict[str, float]) -> dict:
+    """研究紀錄的一列：當天看得到的全部因子原始值。
+
+    之後要算 Rank IC、測新因子都靠它；欄位只能加不能改意思（改了就要在 DEVDOC 記下從哪天起）。
+    lists＝符合哪些名單的全部條件（含營收條件；不管有沒有排進每份名單的前幾名）；matched＝只看股價型態符合哪些；score / rank＝綜合分與名次（候選股才有）。
+    """
+    r = lambda x: None if x is None else round(float(x), 6)
+    return {"id": s["id"], "market": s["market"], "turnover_rank": turnover_rank,
+            **{k: (v if isinstance(v, bool) else r(v)) for k, v in f.items()},
+            "value20": r(liquidity), "yoy": r(yoy), "eps": r(profit), "eps_up": r(up),
+            "eps_ratio": None if up is None else r(up / f["close"]),
+            "foreign": r(inst[0]) if inst else None, "trust": r(inst[1]) if inst else None,
+            "inst_days": inst_days if inst else None,
+            "matched": sorted(matched), "lists": [], "score": None, "rank": None}
+
+
 def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tuple], inst_days: dict[str, int],
            valuations: dict[str, dict], per_list: int = PICKS_PER_LIST,
            revenue: dict[str, float] | None = None,
-           eps: dict[str, tuple] | None = None) -> dict[str, list[dict]]:
+           eps: dict[str, tuple] | None = None,
+           pool: list[dict] | None = None) -> dict[str, list[dict]]:
     """candidates：全市場行情列；history：{id: (close陣列, volume陣列)}；revenue：{id: 月營收年增%}。
 
     有給 revenue 才套營收條件，同時多回傳一份 OLD_TREND（舊規則）供追蹤對照；None＝抓不到，照舊規則。
+    pool：給一個空 list 就把「每一檔掃過的股票」當天的因子值、符合哪些型態、綜合分與名次填進去
+    （研究用的完整紀錄，見 pool_row()；不影響名單本身）。
     """
     out = {k: [] for k in LISTS}
     old: list[dict] = []
     factors: dict[str, dict] = {}
-    for s in candidates:
+    pooled: dict[str, dict] = {}
+    for n, s in enumerate(candidates, 1):
         h = history.get(s["id"])
         f = features(*h) if h else None
         if f is None:
+            if pool is not None:
+                pool.append({"id": s["id"], "market": s["market"], "turnover_rank": n,
+                             "skip": "no_history" if not h else "bad_data"})
             continue
         liquidity = value20(*h)
-        if liquidity < MIN_VALUE20:
-            continue
         i = inst.get(s["id"])
         yoy = revenue.get(s["id"]) if revenue is not None else None
         profit, up = (eps or {}).get(s["id"], (None, None))
-        for key, score in match(f).items():
+        matched = match(f)
+        if pool is not None:
+            prow = pool_row(s, n, f, liquidity, i, inst_days.get(s["id"]), yoy, profit, up, matched)
+            if liquidity < MIN_VALUE20:
+                prow["skip"] = "illiquid"
+            pool.append(prow)
+            pooled[s["id"]] = prow
+        if liquidity < MIN_VALUE20:
+            continue
+        for key, score in matched.items():
             row = ({"id": s["id"], "name": s["name"], "market": s["market"], "score": float(score),
                              "close": f["close"], "chg_pct": f["chg_pct"], "rsi": f["rsi"], "r3m": f["r3m"],
                              "reasons": reasons(key, f, i, inst_days.get(s["id"], 1), yoy if key == "trend" else None),
@@ -236,10 +268,15 @@ def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tu
                     row["reasons"].append(f"累計 EPS {profit:.2f} 元{trend_text}")
             if revenue is None or allowed(key, yoy):
                 out[key].append(row)
+                if s["id"] in pooled:
+                    pooled[s["id"]]["lists"].append(key)
                 factors[s["id"]] = {"vol": f["vol_ann"], "value": liquidity, "yoy": yoy,
                                     "eps_ratio": None if up is None else up / f["close"]}
     total = composite(factors)
     order = sorted(total, key=lambda sid: -total[sid])
+    for rank, sid in enumerate(order, 1):
+        if sid in pooled:
+            pooled[sid].update(score=round(total[sid], 6), rank=rank)
     first: dict[str, dict] = {}                       # 每檔股票在三個型態裡第一次出現的那列
     kinds: dict[str, list[str]] = {}
     for key in LISTS:

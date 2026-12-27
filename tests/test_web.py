@@ -116,3 +116,26 @@ def test_web_scripts_do_not_redeclare_globals():
         text = (web / Path(src).name).read_text(encoding="utf-8")
         names.update(re.findall(r"^(?:const|let|var|class|(?:async )?function) +([A-Za-z_$][\w$]*)", text, re.M))
     assert [n for n, c in names.items() if c > 1] == []
+
+
+def test_pool_record_is_written_once_per_data_day(tmp_path):
+    pool = [{"id": "2330", "market": "twse", "rsi": float("nan"), "lists": [], "rank": None}]
+    scan = {"complete": False, "data_date": "2026-12-28", "scanned_at": "2026-12-28T14:40+08:00",
+            "rules": {"top": "v2"}, "pool": pool}
+    assert export_web.build_pool_record(scan) is None                 # 還沒收盤定案不記
+    scan["complete"] = True
+    rec = export_web.build_pool_record(scan)
+    assert rec["format"] == export_web.POOL_FORMAT and rec["pool"][0]["rsi"] is None
+    p = export_web.save_pool(rec, tmp_path)
+    assert p == tmp_path / "2026" / "2026-12-28.json"
+    first = p.read_text(encoding="utf-8")
+    assert json.loads(first)["data_date"] == "2026-12-28"
+    later = dict(rec, pool=[dict(pool[0], id="2317")])
+    assert export_web.save_pool(later, tmp_path) is None and p.read_text(encoding="utf-8") == first   # 同一天不能改
+    assert export_web.save_pool(None, tmp_path) is None
+
+
+def test_research_log_only_appends_to_its_own_branch():
+    flow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    assert "git push origin HEAD:refs/heads/research-log" in flow
+    assert "--force" not in flow and " -f " not in flow and "push origin main" not in flow

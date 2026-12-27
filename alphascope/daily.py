@@ -160,8 +160,9 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
         eps_season, eps = None, None                  # 抓不到：排名少一項，其他照常
         errors.append(str(e))
 
+    pool: list[dict] = []
     lists = screener.screen(universe, {k: (h["close"], h["volume"]) for k, h in hist.items()},
-                            inst, inst_days, vals, revenue=yoy, eps=eps)
+                            inst, inst_days, vals, revenue=yoy, eps=eps, pool=pool)
     table = reach.load_table()
     for row in lists["top"]:
         row["odds"] = reach.odds(table, hist[row["id"]]["close"])
@@ -172,4 +173,4 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
             "market_total": len(snapshot), "universe": len(universe), "analysed": len(hist), "lists": lists, "rules": rules, "revenue_month": month,
             "eps_season": eps_season,
             "excluded": excluded, "warnings_ok": not warn_errors,
-            "errors": errors}
+            "pool": pool, "errors": errors}

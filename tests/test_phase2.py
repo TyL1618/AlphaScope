@@ -182,3 +182,24 @@ def test_picks_explain_why_with_real_numbers():
     assert "綜合分" in pick["rank_note"] and "放量創新高" in out["top"][0]["kinds"] and out["top"][0]["rank"] == 1
     steps = screener.method_steps(1900, 150)
     assert any("不讀新聞" in x for x in steps) and any("1,900 檔" in x for x in steps)
+
+
+def test_pool_records_every_scanned_stock_without_changing_lists():
+    c, v = _series()
+    c[-1] = min(c[-61:-1].max() * 1.02, c[-2] * 1.099)
+    v[-1] = 3e6
+    thin_c, thin_v = _series(seed=2)
+    stocks = [{"id": i, "name": i, "market": "twse"} for i in ("A", "THIN", "SHORT", "NONE")]
+    hist = {"A": (c, v), "THIN": (thin_c, np.full(250, 10.0)), "SHORT": (c[:50], v[:50])}
+    args = (stocks, hist, {"A": (500_000, 0)}, {"A": 5}, {})
+    pool: list[dict] = []
+    with_pool = screener.screen(*args, revenue={"A": 12.0}, eps={"A": (3.0, 0.5)}, pool=pool)
+    assert with_pool == screener.screen(*args, revenue={"A": 12.0}, eps={"A": (3.0, 0.5)})   # 記錄不影響名單
+    rows = {r["id"]: r for r in pool}
+    assert list(rows) == ["A", "THIN", "SHORT", "NONE"] and [r["turnover_rank"] for r in pool] == [1, 2, 3, 4]
+    a = rows["A"]
+    assert "breakout" in a["lists"] and "breakout" in a["matched"] and a["rank"] == 1 and a["score"] == 1.0
+    assert a["foreign"] == 500_000 and a["inst_days"] == 5 and a["yoy"] == 12.0 and a["eps_ratio"] == round(0.5 / c[-1], 6)
+    assert {"close", "rsi", "r3m", "vol_ann", "vol_ratio", "value20", "ma60_up"} <= set(a) and "skip" not in a
+    assert rows["THIN"]["skip"] == "illiquid" and rows["THIN"]["rank"] is None and rows["THIN"]["lists"] == []
+    assert rows["SHORT"]["skip"] == "bad_data" and rows["NONE"]["skip"] == "no_history"

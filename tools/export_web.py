@@ -1,5 +1,7 @@
 """產生手機版（PWA）用的資料檔 web/data/{market,picks,events}.json。GitHub Actions 每天跑幾次（.github/workflows/pages.yml）。
 
+有設環境變數 POOL_LOG_DIR 時，另外把當天完整候選的研究紀錄寫到那裡（見 save_pool()，DEVDOC 2.6）。
+
 用法：python tools/export_web.py [輸出資料夾]
 只依賴 numpy 與本專案的 data / analysis 模組（不需要 Qt），所以能在無介面的 Linux 上跑。
 資料庫放暫存資料夾，每次重新下載；環境變數 FINMIND_TOKEN 可選。
@@ -134,6 +136,36 @@ def build_tracking(log: list[dict], fetch=daily.fetch_histories) -> dict:
                   "rows": [{**r, "title": screener.TITLES[r["list"]]} for r in rows[:60]]})
 
 
+POOL_FORMAT = 1      # 研究紀錄的格式版本：欄位意思改了就 +1，並在 DEVDOC 2.6 記下
+
+
+def build_pool_record(scan: dict) -> dict | None:
+    """研究紀錄：這個資料日掃過的每一檔股票與當天的因子值（收盤定案才有，沒定案回傳 None）。"""
+    if not scan.get("complete") or not scan.get("pool"):
+        return None
+    return clean({"format": POOL_FORMAT, "data_date": scan["data_date"], "scanned_at": scan["scanned_at"],
+                  "app_version": APP_VERSION, "commit": os.environ.get("GITHUB_SHA", ""),
+                  "rules": scan.get("rules", {}), "revenue_month": scan.get("revenue_month"),
+                  "eps_season": scan.get("eps_season"), "market_total": scan.get("market_total"),
+                  "universe": scan.get("universe"), "analysed": scan.get("analysed"),
+                  "excluded": scan.get("excluded") or [], "errors": scan.get("errors") or [],
+                  "pool": scan["pool"]})
+
+
+def save_pool(record: dict | None, root: Path) -> Path | None:
+    """寫成 root/年/日期.json。同一個資料日只寫第一次（已經有檔案就不動），跟名單追蹤同一個原則。"""
+    if record is None:
+        return None
+    d = record["data_date"]
+    p = root / d[:4] / f"{d}.json"
+    if p.exists():
+        return None
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(record, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n",
+                 encoding="utf-8")
+    return p
+
+
 def build_glossary() -> dict:
     return {"cats": glossary.CATS, "terms": [asdict(t) for t in glossary.TERMS]}
 
@@ -243,6 +275,13 @@ def main(argv: list[str]) -> int:
             push_telegram(scan)
     except Exception as e:
         print("WARN scan", type(e).__name__, e)
+    pool_dir = os.environ.get("POOL_LOG_DIR")                # GitHub Actions：research-log 分支的工作目錄
+    if scan and pool_dir:
+        try:
+            saved = save_pool(build_pool_record(scan), Path(pool_dir))
+            print(f"研究紀錄 {saved}" if saved else "研究紀錄：這個資料日已經有了或還沒收盤定案，不寫")
+        except Exception as e:
+            print("WARN pool", type(e).__name__, e)
     write(log, out, "picks_log.json")                        # 就算今天掃描失敗，舊紀錄也要帶到新版網站
     if scan:
         optional(out, "picks.json", lambda: build_picks(scan))

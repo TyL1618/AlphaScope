@@ -151,6 +151,17 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 ### 2.5 積木策略
 `backtest/blocks.py`：`make(spec)` 把條件積木轉成一般的 `Strategy`，回測 / 防呆 / 熱圖不用另外改。停損停利看收盤價、隔天開盤成交；被停損 / 停利 / 到期出場後，進場條件要先消失再出現才會再買。新增積木只要在 `BLOCKS` 加一筆（兩邊介面自動長出來），`tests/test_blocks.py` 會檢查它不偷看未來。
 
+### 2.6 研究紀錄（完整候選與因子值）
+回應 `research/2026-12-audit/reply2.md` 五-B-1：之後要用上線資料驗證排名（Rank IC）或測新因子，需要**當天看得到的全部候選與因子值**，不能事後重算（資料源會修訂、會偷看未來）。
+
+- 產生：`daily.run_scan()` 把 `screener.screen(..., pool=[])` 收集的每一檔掃過的股票（約 150 檔）放進 `scan["pool"]`；`tools/export_web.py` 的 `build_pool_record()` / `save_pool()` 寫成一天一個 JSON（約 70 KB）。
+- 存放：GitHub Actions（`pages.yml`）推到 **`research-log` 分支**的 `年/日期.json`。不放 main（不會每天多 commit、不會跟兩台電腦的開發衝突），也不只放網站（部署失敗或重建就沒了）。**只增不改**：已有檔案不覆寫、流程裡不准 force push（`tests/test_web.py` 有守），commit 時間就是當天記下的證明。
+- 規則跟名單追蹤一樣：收盤定案才記、同一資料日只記第一次。14:30 那次通常就定案，所以**當天的法人買賣超多半還沒公布**，`foreign` / `trust` 是前幾天的累計，天數看 `inst_days`。
+- 欄位（`format` 1）：每列是 `screener.features()` 的全部值（`close`、`chg_pct`、`ma20/60/120`、`ma60_up`、`rsi`、`r3m`、`from_high60`、`new_high60`、`prior_high60`、`vol_ratio`、`vol_ann`）加上 `turnover_rank`（當天成交金額名次）、`value20`、`yoy`、`eps`、`eps_up`、`eps_ratio`、`foreign`、`trust`、`inst_days`、`matched`（股價型態符合哪些）、`lists`（含營收條件後符合哪些名單）、`score` / `rank`（綜合分與名次，候選股才有）、`skip`（`no_history` / `bad_data` / `illiquid`）。檔頭有 `rules`、`revenue_month`、`eps_season`、`excluded`（處置 / 全額交割）、`errors`、`app_version`、`commit`。
+- **欄位只能加不能改意思**；真的要改就把 `export_web.POOL_FORMAT` +1，並在這裡記下從哪天起。
+- 讀取：`git fetch origin research-log` 後 `git worktree add ../AlphaScope-log origin/research-log`。報酬事後用價格算（隔天開盤進場），紀錄本身不含未來資料。
+- 桌面版的掃描也會產生 `pool`（存在掃描快取裡），但**不另外存檔**：正式紀錄只有 research-log 這一份，避免兩份對不起來。
+
 ## 3. 環境與相依
 - 一律用專案自己的 `.venv`（`setup_env.bat` 用 `py -3.14` 建立）；**不依賴電腦全域 Python / 套件**。
 - `requirements.txt` 全部用 `==` 釘死：PyQt6 6.11.0、pyqtgraph 0.14.0、numpy 2.4.4、pyinstaller 6.20.0、pillow 12.2.0（只給 make_icon）、pytest 9.0.3。
@@ -255,6 +266,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 2026-12-23：v0.6.1 移除法人買超的排名加分（實驗沒過關），法人買賣超只顯示在理由與風險。部署步驟失敗時自動重試一次。
 - 2026-12-23：v0.7.0 推薦排行（綜合分數）、剔除處置 / 全額交割 / 量能不足、EPS 入理由與風險、預算可買股數、持股跌破季線與虧損提醒。
 - 2026-12-24：v0.7.1 推薦個股加「賺賠試算」（各漲跌幅賺賠金額，`CostModel.ladder`）與「計入手續費與稅」開關，兩邊一致。
+- 2026-12-27：v0.9.1 研究紀錄：每天完整候選（約 150 檔）與因子值推到 `research-log` 分支（見 2.6）；GitHub Actions 權限改 `contents: write`。名單規則沒變。
 - 2026-12-24：v0.9.0 簡易版（5 檔、金額試算、漲跌機率）、推薦排行左清單右明細、以「簡易 / 完整」取代小白模式。
 - 2026-12-24：v0.8.0 排名標示「未通過歷史驗證」（`screener.TOP_WARNING`，排行 v2）；夏普值改每日超額報酬算法
   （`metrics.sharpe_ratio`）；追蹤 / 回算成本改用 `CostModel.round_trip_rate`（0.585% → 0.685%，含滑價）；EPS 換到目前股數

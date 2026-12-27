@@ -12,7 +12,7 @@ on:
     - cron: "30 9 * * 1-5"    # 17:30 Mon-Fri, institutional data published
 
 permissions:
-  contents: read
+  contents: write     # 研究紀錄要推到 research-log 分支（main 不會被這個流程改到）
   pages: write
   id-token: write
 
@@ -36,13 +36,34 @@ jobs:
       - run: pip install -r requirements-web.txt
       - id: pages
         uses: actions/configure-pages@v5
+      # 研究紀錄（每天完整候選與因子值）放在 research-log 分支：一天一個檔、只增不改，commit 時間就是當天記下的證明
+      - name: Check out research log
+        id: poollog
+        continue-on-error: true
+        run: |
+          if git fetch --depth=1 origin research-log; then
+            git worktree add --detach pool-log FETCH_HEAD
+          else
+            git worktree add --orphan -b research-log pool-log
+          fi
       - name: Export data
         run: python tools/export_web.py web/data
         env:
+          POOL_LOG_DIR: ${{ steps.poollog.outcome == 'success' && 'pool-log' || '' }}
           FINMIND_TOKEN: ${{ secrets.FINMIND_TOKEN }}
           SITE_URL: ${{ steps.pages.outputs.base_url }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - name: Save research log
+        if: steps.poollog.outcome == 'success'
+        continue-on-error: true
+        working-directory: pool-log
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "沒有新的資料日"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "pool $(git diff --cached --name-only | xargs -n1 basename | sed 's/.json//' | paste -sd ' ')"
+          git push origin HEAD:refs/heads/research-log
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
