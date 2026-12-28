@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import gzip
+import http.client
 import http.cookiejar
 import json
 import ssl
@@ -100,6 +101,8 @@ def get_bytes(url: str, params: dict | None = None, timeout: float = 20.0, retri
                 break            # 參數錯 / 沒權限：重試也沒用
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             last_err = e
+        except (http.client.HTTPException, EOFError, zlib.error) as e:
+            last_err = e         # 傳到一半斷線（IncompleteRead）或壓縮內容不完整：不是 OSError，要另外接
         if attempt < retries:
             time.sleep(1.5 * (2 ** attempt))
     raise NetError(f"連線失敗：{host}（{last_err}）")
