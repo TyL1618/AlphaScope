@@ -30,8 +30,8 @@ MAX_NET_ERRORS = 5    # 連續連不上就先停，不要一直敲
 
 
 def trading_days(start: str) -> list[dt.date]:
-    """用 0050 有成交的日子當交易日曆（颱風假、補班都會正確）。"""
-    rows = sources.finmind("TaiwanStockPrice", data_id="0050", start_date=start)
+    """用台積電有成交的日子當交易日曆。不能用 0050：2025-06-11～17 因為分割停止買賣，會少 5 天。"""
+    rows = sources.finmind("TaiwanStockPrice", data_id="2330", start_date=start)
     return sorted({dt.date.fromisoformat(r["date"]) for r in rows})
 
 

@@ -74,6 +74,13 @@ def test_stops_after_a_long_gap_and_when_the_site_is_down(tmp_path):
     assert len(asked) == bf.MAX_NET_ERRORS
 
 
+def test_calendar_is_not_taken_from_0050(monkeypatch):
+    """0050 在 2025-06-11～17 分割停牌，拿它當日曆會漏掉 5 個交易日。"""
+    asked = []
+    monkeypatch.setattr(bf.sources, "finmind", lambda *a, **k: asked.append(k["data_id"]) or [{"date": "2025-06-11"}])
+    assert bf.trading_days("2025-06-01") == [dt.date(2025, 6, 11)] and asked == ["2330"]
+
+
 def test_issuers_without_history_refuse_a_date():
     with pytest.raises(ValueError):
         ds.fetch_holding("uni", "49YTW", LAST)
