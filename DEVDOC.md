@@ -160,6 +160,11 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 欄位（`format` 1）：每列是 `screener.features()` 的全部值（`close`、`chg_pct`、`ma20/60/120`、`ma60_up`、`rsi`、`r3m`、`from_high60`、`new_high60`、`prior_high60`、`vol_ratio`、`vol_ann`）加上 `turnover_rank`（當天成交金額名次）、`value20`、`yoy`、`eps`、`eps_up`、`eps_ratio`、`foreign`、`trust`、`inst_days`、`matched`（股價型態符合哪些）、`lists`（含營收條件後符合哪些名單）、`score` / `rank`（綜合分與名次，候選股才有）、`skip`（`no_history` / `bad_data` / `illiquid`）。檔頭有 `rules`、`revenue_month`、`eps_season`、`excluded`（處置 / 全額交割）、`errors`、`app_version`、`commit`。
 - **欄位只能加不能改意思**；真的要改就把 `export_web.POOL_FORMAT` +1，並在這裡記下從哪天起。
 - 讀取：`git fetch origin research-log` 後 `git worktree add ../AlphaScope-log origin/research-log`。報酬事後用價格算（隔天開盤進場），紀錄本身不含未來資料。
+- 同一個分支另外存兩種公開揭露資料（v0.10.0；`alphascope/data/disclosures.py` 抓、`tools/research_log.py` 存）。**只收集，不影響名單、排名與畫面**，之後要拿來當條件得先另外驗證：
+  - `etf/代號/日期.json`：主要投資台股的主動式 ETF 每日持股（`disclosures.FUNDS`，12 檔、5 家投信）。`rows` 是 `[代號, 名稱, 股數, 權重%]`；`nav` 規模、`units` 單位數（用來扣掉申購贖回造成的等比例增減；第一金沒有提供，為 null）；`date` 是持股資料日、`fetched_at` 是第一次看到的時間（**回測只能用 `fetched_at` 之後的價格**）。新掛牌的 ETF 要自己加進 `FUNDS`。
+  - `tdcc/日期.json`：集保戶股權分散表，四碼股票，`rows` 是 `{代號: [各級距人數, 各級距股數]}`，各 17 格（1～15 級距，15＝1,000 張以上；16 差異數調整；17 合計）。每週一份，約 570 KB。**集保的整批檔案只有最近一週，漏抓就補不回來。**
+  - 持股檔數、權重合計、日期不合理就不存；來源失敗在 Actions 執行結果頁顯示黃色警告（`::warning`），不影響部署。
+  - 來源一律用投信官網；MoneyDJ 的 robots.txt 禁止資料探勘，不要用。投信網頁改版時解析會壞，看到警告就修 `parse_*`。
 - 桌面版的掃描也會產生 `pool`（存在掃描快取裡），但**不另外存檔**：正式紀錄只有 research-log 這一份，避免兩份對不起來。
 
 ## 3. 環境與相依
@@ -177,6 +182,8 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 | FinMind `TaiwanStockPER`、`MonthRevenue`、`MarginPurchaseShortSale`、`InstitutionalInvestorsBuySell` | 估值、月營收、融資券、三大法人 | 起始日對齊月初，讓快取鍵一個月內固定 |
 | FinMind `TaiwanFuturesDaily`、`TaiwanFuturesInstitutionalInvestors` | 台指期日夜盤、外資未平倉 | |
 | 公開資訊觀測站 `t21sc03` 彙總表 | 全市場月營收年增（名單規則與回算） | 一個市場一個月一頁；短時間抓太多會切斷連線，回算時每月存檔在 `tools/.cache/revenue/` |
+| 各投信官網（統一、群益、野村、復華、第一金） | 主動式 ETF 每日持股（只收集） | 統一要帶 cookie；復華一定要指定日期；群益、野村、復華、第一金可查歷史 |
+| 集保 `getOD.ashx?id=1-5` | 每週股權分散表（只收集） | 只有最近一週 |
 | Yahoo chart API | 國際指數、ADR、匯率、台股盤中即時 K 棒、台股備援 | |
 
 - FinMind 免費版不帶 token 也能用；額度用完回 HTTP 402，設定頁可貼 token。`TaiwanStockPriceAdj`、`CapitalReductionReferencePrice` 是付費資料集，未使用。
@@ -266,6 +273,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 2026-12-23：v0.6.1 移除法人買超的排名加分（實驗沒過關），法人買賣超只顯示在理由與風險。部署步驟失敗時自動重試一次。
 - 2026-12-23：v0.7.0 推薦排行（綜合分數）、剔除處置 / 全額交割 / 量能不足、EPS 入理由與風險、預算可買股數、持股跌破季線與虧損提醒。
 - 2026-12-24：v0.7.1 推薦個股加「賺賠試算」（各漲跌幅賺賠金額，`CostModel.ladder`）與「計入手續費與稅」開關，兩邊一致。
+- 2026-12-28：v0.10.0 績效追蹤改跟「同期買 0050（含息）」比，股票報酬也計入持有期間的現金股利；彙總表加平均賺、平均賠、贏 0050 的比例（共用說明 `tracking.METHOD`）。研究紀錄加主動式 ETF 每日持股與集保股權分散（見 2.6）。名單規則沒變。
 - 2026-12-27：v0.9.1 研究紀錄：每天完整候選（約 150 檔）與因子值推到 `research-log` 分支（見 2.6）；GitHub Actions 權限改 `contents: write`。名單規則沒變。
 - 2026-12-24：v0.9.0 簡易版（5 檔、金額試算、漲跌機率）、推薦排行左清單右明細、以「簡易 / 完整」取代小白模式。
 - 2026-12-24：v0.8.0 排名標示「未通過歷史驗證」（`screener.TOP_WARNING`，排行 v2）；夏普值改每日超額報酬算法

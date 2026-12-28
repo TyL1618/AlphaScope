@@ -3,7 +3,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ["web/**", "alphascope/**", "tools/export_web.py", "requirements-web.txt", "version.py", ".github/workflows/pages.yml"]
+    paths: ["web/**", "alphascope/**", "tools/export_web.py", "tools/research_log.py", "requirements-web.txt", "version.py", ".github/workflows/pages.yml"]
   workflow_dispatch:
   schedule:
     # UTC. Taipei = UTC+8. GitHub may delay scheduled runs by several minutes or more.
@@ -36,7 +36,7 @@ jobs:
       - run: pip install -r requirements-web.txt
       - id: pages
         uses: actions/configure-pages@v5
-      # 研究紀錄（每天完整候選與因子值）放在 research-log 分支：一天一個檔、只增不改，commit 時間就是當天記下的證明
+      # 研究紀錄（每天完整候選與因子值、主動式 ETF 持股、每週集保股權分散）放在 research-log 分支：只增不改，commit 時間就是當天記下的證明
       - name: Check out research log
         id: poollog
         continue-on-error: true
@@ -62,7 +62,7 @@ jobs:
           git add -A
           if git diff --cached --quiet; then echo "沒有新的資料日"; exit 0; fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "pool $(git diff --cached --name-only | xargs -n1 basename | sed 's/.json//' | paste -sd ' ')"
+            commit -m "log $(git diff --cached --name-only | xargs -n1 basename | sed 's/.json//' | sort -u | paste -sd ' ')"
           git push origin HEAD:refs/heads/research-log
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -394,11 +394,8 @@ class PicksPage(QWidget):
         v = QVBoxLayout(w)
         self.track_note = W.label("", "secondary", wrap=True)
         v.addWidget(self.track_note)
-        v.addWidget(W.ExplainLabel(
-            "算法：名單出現後「隔天開盤買、持有 5 / 20 / 60 個交易日收盤賣」，扣掉手續費、證交稅與滑價（約 0.69%），"
-            "再跟同期間的加權指數比。超過大盤是正的，才代表挑股有比直接買大盤好。"
-            "只有收盤定案後的第一次掃描會記錄下來，事後不能修改。"))
-        self.sum_table = table(["名單", "持有天數", "筆數", "賺錢比例", "平均報酬", "中位數", "比大盤"], 200)
+        v.addWidget(W.ExplainLabel("算法：" + tracking.METHOD + "只有收盤定案後的第一次掃描會記錄下來，事後不能修改。"))
+        self.sum_table = table(["名單", "持有天數", "筆數", "賺錢比例", "平均報酬", "平均賺", "平均賠", "贏 0050", "比 0050"], 200)
         v.addWidget(self.sum_table, 2)
         self.detail_table = table(["名單日", "名單", "股票", "當時價", "5 日", "20 日", "60 日"], 220, fit=True)
         v.addWidget(self.detail_table, 3)
@@ -533,9 +530,9 @@ class PicksPage(QWidget):
 
         def work():
             syms = {p["symbol"]: sources.yahoo_symbol(p["symbol"], p["market"]) for p in picks}
-            syms["^TWII"] = "^TWII"
+            syms[tracking.BENCH] = tracking.BENCH_YAHOO
             hist = daily.fetch_histories(syms)
-            return tracking.evaluate(picks, hist, hist.get("^TWII"))
+            return tracking.evaluate(picks, hist, hist.get(tracking.BENCH))
 
         run_async(self, work, on_done=self._show_tracking,
                   on_error=lambda m: self.track_note.setText("計算失敗：" + m.splitlines()[0]), key="track")
@@ -558,8 +555,10 @@ class PicksPage(QWidget):
             self.sum_table.setItem(i, 2, cell(str(s["n"])))
             self.sum_table.setItem(i, 3, cell(f"{s['win']:.0%}"))
             self.sum_table.setItem(i, 4, pct(s["mean"]))
-            self.sum_table.setItem(i, 5, pct(s["median"]))
-            self.sum_table.setItem(i, 6, pct(s["excess"]))
+            self.sum_table.setItem(i, 5, pct(s["avg_win"]))
+            self.sum_table.setItem(i, 6, pct(s["avg_loss"]))
+            self.sum_table.setItem(i, 7, cell("—" if s["beat"] is None else f"{s['beat']:.0%}"))
+            self.sum_table.setItem(i, 8, pct(s["excess"]))
         self.detail_table.setRowCount(0)
         for r in rows[:300]:
             i = self.detail_table.rowCount()

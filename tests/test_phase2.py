@@ -2,6 +2,7 @@
 import datetime as dt
 
 import numpy as np
+import pytest
 
 from alphascope import daily
 from alphascope.analysis import events, portfolio, screener, tracking
@@ -108,9 +109,29 @@ def test_tracking_enters_next_open_and_waits_for_maturity():
     assert tracking.outcome(h["dates"][-3], h, 5) is None
     assert tracking.outcome(h["dates"][-1], h, 5) is None
     rows = tracking.evaluate([{"symbol": "A", "data_date": pick_day, "list": "trend"}], {"A": h}, h)
-    assert abs(rows[0]["x5"] + tracking.ROUND_TRIP_COST) < 1e-12    # 跟大盤一樣 -> 只差成本
+    assert abs(rows[0]["x5"] + tracking.ROUND_TRIP_COST) < 1e-12    # 跟 0050 一樣 -> 只差成本
     s = tracking.summarize(rows)
     assert {x["horizon"] for x in s} == {5, 20, 60} and s[0]["n"] == 1
+
+
+def test_tracking_counts_dividends_paid_while_holding():
+    h, day = _hist(), _hist()["dates"]
+    plain = tracking.outcome(day[10], h, 5)                          # 進場第 11 根、出場第 15 根
+    paid = {**h, "dividends": [(day[11], 9.0), (day[12], 1.11), (day[15], 2.22), (day[16], 9.0)]}
+    # 進場當天才除息的領不到、出場後除息的也不算
+    assert tracking.outcome(day[10], paid, 5) == pytest.approx(plain + 3.33 / 111)
+    row = tracking.evaluate([{"symbol": "A", "data_date": day[10], "list": "trend"}], {"A": h}, paid)[0]
+    assert row["x5"] == pytest.approx(-tracking.ROUND_TRIP_COST - 3.33 / 111)    # 0050 的股利算在對照那邊
+
+
+def test_tracking_summary_shows_size_of_wins_and_losses():
+    base = {"list": "top", "r20": None, "r60": None, "x20": None, "x60": None}
+    rows = [{**base, "r5": r, "x5": x} for r, x in ((0.02, -0.01), (0.04, 0.01), (-0.09, -0.10), (0.01, None))]
+    s, = tracking.summarize(rows)
+    assert s["win"] == 0.75 and s["avg_win"] == pytest.approx(0.07 / 3) and s["avg_loss"] == pytest.approx(-0.09)
+    assert s["mean"] < 0 and s["beat"] == pytest.approx(1 / 3) and s["excess"] == pytest.approx(-0.10 / 3)
+    only_wins, = tracking.summarize(rows[3:])
+    assert only_wins["avg_loss"] is None and only_wins["beat"] is None and only_wins["excess"] is None
 
 
 def test_scan_history_is_written_once_and_only_when_complete(tmp_path):

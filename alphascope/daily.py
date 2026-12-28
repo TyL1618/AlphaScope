@@ -63,7 +63,7 @@ def pick_universe(snapshot: list[dict], size: int = UNIVERSE_SIZE) -> list[dict]
 
 
 def yahoo_history(sym: str, range_: str = "1y") -> dict:
-    """{dates, open, close, volume, splits}，失敗丟 NetError。
+    """{dates, open, close, volume, splits, dividends}，失敗丟 NetError。
 
     一年的資料會多抓一年再截掉：比較 EPS 需要知道「去年同期季報之後」的分割，那超過一年。
     """
@@ -76,7 +76,7 @@ def yahoo_history(sym: str, range_: str = "1y") -> dict:
         rows = [r for r in rows if r[0] >= cut]
     d, o, _h, _l, c, v = zip(*rows)
     return {"dates": list(d), "open": np.array(o, float), "close": np.array(c, float), "volume": np.array(v, float),
-            "splits": chart.get("splits", [])}
+            "splits": chart.get("splits", []), "dividends": chart.get("dividends", [])}
 
 
 def fetch_histories(syms: dict[str, str], fetch=yahoo_history) -> dict[str, dict]:

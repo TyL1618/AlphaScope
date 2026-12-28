@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import gzip
+import http.cookiejar
 import json
 import ssl
 import threading
@@ -67,19 +68,28 @@ def _decode(raw: bytes, encoding: str | None) -> bytes:
 
 
 def get_bytes(url: str, params: dict | None = None, timeout: float = 20.0, retries: int = 2,
-              headers: dict | None = None) -> bytes:
+              headers: dict | None = None, body: dict | None = None, cookies: bool = False) -> bytes:
+    """body：有給就改用 POST 送 JSON。cookies：同一次請求的轉址過程要記得 cookie（有些網站先發 cookie 再轉址）。"""
     if params:
         url = f"{url}{'&' if '?' in url else '?'}{urllib.parse.urlencode(params)}"
     host = urllib.parse.urlsplit(url).hostname or ""
     h = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip, deflate", "Accept": "*/*"}
     if headers:
         h.update(headers)
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    handlers = [urllib.request.HTTPSHandler(context=ssl_context(host))]
+    if cookies:
+        handlers.append(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    opener = urllib.request.build_opener(*handlers)
     last_err: Exception | None = None
     for attempt in range(retries + 1):
         _throttle(host)
         try:
-            req = urllib.request.Request(url, headers=h)
-            with urllib.request.urlopen(req, timeout=timeout, context=ssl_context(host)) as resp:
+            req = urllib.request.Request(url, data=data, headers=h)
+            with opener.open(req, timeout=timeout) as resp:
                 return _decode(resp.read(), resp.headers.get("Content-Encoding"))
         except urllib.error.HTTPError as e:
             last_err = e
@@ -93,8 +103,8 @@ def get_bytes(url: str, params: dict | None = None, timeout: float = 20.0, retri
 
 
 def get_json(url: str, params: dict | None = None, timeout: float = 20.0, retries: int = 2,
-             headers: dict | None = None):
-    raw = get_bytes(url, params, timeout, retries, headers)
+             headers: dict | None = None, body: dict | None = None):
+    raw = get_bytes(url, params, timeout, retries, headers, body)
     try:
         return json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as e:

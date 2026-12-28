@@ -1,6 +1,7 @@
 """產生手機版（PWA）用的資料檔 web/data/{market,picks,events}.json。GitHub Actions 每天跑幾次（.github/workflows/pages.yml）。
 
-有設環境變數 POOL_LOG_DIR 時，另外把當天完整候選的研究紀錄寫到那裡（見 save_pool()，DEVDOC 2.6）。
+有設環境變數 POOL_LOG_DIR 時，另外把研究紀錄寫到那裡：當天完整候選（save_pool()）、主動式 ETF 持股與集保股權分散
+（tools/research_log.py）。見 DEVDOC 2.6。
 
 用法：python tools/export_web.py [輸出資料夾]
 只依賴 numpy 與本專案的 data / analysis 模組（不需要 Qt），所以能在無介面的 Linux 上跑。
@@ -33,6 +34,7 @@ from alphascope.data import exchange, sources                      # noqa: E402
 from alphascope.analysis import market as mk                       # noqa: E402
 from alphascope.data.service import GLOBAL_SYMBOLS, DataService, now_tpe  # noqa: E402
 from alphascope.data.store import Store                            # noqa: E402
+from tools import research_log                                     # noqa: E402
 from version import APP_VERSION                                    # noqa: E402
 
 # 手機版畫面上有「?」可以點開的名詞
@@ -125,12 +127,13 @@ def previous_log(out: Path, site: str) -> list[dict]:
 
 def build_tracking(log: list[dict], fetch=daily.fetch_histories) -> dict:
     syms = {r["symbol"]: sources.yahoo_symbol(r["symbol"], r["market"]) for r in log}
-    syms["^TWII"] = "^TWII"
+    syms[tracking.BENCH] = tracking.BENCH_YAHOO
     hist = fetch(syms) if log else {}
-    rows = tracking.evaluate(log, hist, hist.get("^TWII"))
+    rows = tracking.evaluate(log, hist, hist.get(tracking.BENCH))
     rows.sort(key=lambda r: r["data_date"], reverse=True)
     return clean({"since": min((r["data_date"] for r in rows), default=""),
                   "days": len({r["data_date"] for r in rows}), "count": len(rows),
+                  "method": tracking.METHOD,
                   "matured": sum(r["r5"] is not None for r in rows),
                   "summary": [{**s, "title": screener.TITLES[s["list"]]} for s in tracking.summarize(rows)],
                   "rows": [{**r, "title": screener.TITLES[r["list"]]} for r in rows[:60]]})
@@ -282,6 +285,8 @@ def main(argv: list[str]) -> int:
             print(f"研究紀錄 {saved}" if saved else "研究紀錄：這個資料日已經有了或還沒收盤定案，不寫")
         except Exception as e:
             print("WARN pool", type(e).__name__, e)
+    if pool_dir:                                             # 跟掃描成敗無關：集保資料錯過一週就補不回來
+        research_log.collect(Path(pool_dir))
     write(log, out, "picks_log.json")                        # 就算今天掃描失敗，舊紀錄也要帶到新版網站
     if scan:
         optional(out, "picks.json", lambda: build_picks(scan))
