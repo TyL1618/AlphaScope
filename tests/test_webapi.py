@@ -145,6 +145,9 @@ def test_tracking_log_and_export():
     hist = {"dates": days, "open": np.arange(100, 110.0), "close": np.arange(100, 110.0), "volume": np.ones(10)}
     out = export_web.build_tracking(log, fetch=lambda syms: {s: hist for s in syms})
     assert out["count"] == 1 and out["matured"] == 1 and out["summary"][0]["title"] == "趨勢偏強（舊版）"
+    b, = out["batches"]
+    assert b["days"] == 8 and len(b["items"][0]["path"]) == 8 and "lists" not in b["items"][0]
+    assert out["last"] == "2026-03-11" and len(out["future"]) == tracking.MAX_DAYS and out["future"][0].startswith("約")
     assert export_web.build_tracking([])["count"] == 0
 
 

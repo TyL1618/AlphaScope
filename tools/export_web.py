@@ -125,18 +125,27 @@ def previous_log(out: Path, site: str) -> list[dict]:
         raise
 
 
-def build_tracking(log: list[dict], fetch=daily.fetch_histories) -> dict:
+def build_tracking(log: list[dict], fetch=daily.fetch_histories, holidays: tuple | list = ()) -> dict:
     syms = {r["symbol"]: sources.yahoo_symbol(r["symbol"], r["market"]) for r in log}
     syms[tracking.BENCH] = tracking.BENCH_YAHOO
     hist = fetch(syms) if log else {}
     rows = tracking.evaluate(log, hist, hist.get(tracking.BENCH))
-    rows.sort(key=lambda r: r["data_date"], reverse=True)
+    batches = tracking.batches(rows)
+    for b in batches:                                        # 五位小數就夠顯示，檔案小很多
+        for x in (b, *b["items"]):
+            x.update({k: [None if v is None else round(v, 5) for v in x[k]] for k in ("market", "mean", "path") if k in x})
+        for x in b["items"]:
+            del x["lists"]
+    bench = hist.get(tracking.BENCH)
+    last = str(bench["dates"][-1]) if bench else max((r["data_date"] for r in rows), default=now_tpe().date().isoformat())
     return clean({"since": min((r["data_date"] for r in rows), default=""),
                   "days": len({r["data_date"] for r in rows}), "count": len(rows),
                   "method": tracking.METHOD,
                   "matured": sum(r["r5"] is not None for r in rows),
                   "summary": [{**s, "title": screener.TITLES[s["list"]]} for s in tracking.summarize(rows)],
-                  "rows": [{**r, "title": screener.TITLES[r["list"]]} for r in rows[:60]]})
+                  "batches": batches, "last": last, "max_days": tracking.MAX_DAYS, "custom_note": tracking.CUSTOM_NOTE,
+                  "batch_note": tracking.BATCH_NOTE,
+                  "future": tracking.upcoming(last, [h["date"] for h in holidays])})
 
 
 POOL_FORMAT = 1      # 研究紀錄的格式版本：欄位意思改了就 +1，並在 DEVDOC 2.6 記下
@@ -290,9 +299,14 @@ def main(argv: list[str]) -> int:
     write(log, out, "picks_log.json")                        # 就算今天掃描失敗，舊紀錄也要帶到新版網站
     if scan:
         optional(out, "picks.json", lambda: build_picks(scan))
-    optional(out, "tracking.json", lambda: build_tracking(log))
+    try:
+        holidays = exchange.holidays()
+    except Exception as e:                                   # 只影響「哪天會有」的估計，不要連累績效追蹤
+        print("WARN holidays", type(e).__name__, e)
+        holidays = []
+    optional(out, "tracking.json", lambda: build_tracking(log, holidays=holidays))
     optional(out, "events.json",
-             lambda: build_events(now_tpe().date(), exchange.ex_dividends(), exchange.holidays()))
+             lambda: build_events(now_tpe().date(), exchange.ex_dividends(), holidays or exchange.holidays()))
     return 0
 
 

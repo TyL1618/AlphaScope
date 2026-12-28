@@ -370,6 +370,52 @@ function renderEvents(d) {
     rows.length ? el("div", { class: "list" }, ...rows) : el("p", { class: "muted", text: "沒有符合篩選的事件。" })));
 }
 
+// 逐批紀錄：自訂天數只是從算好的每日報酬裡挑第 N 個，不在這裡重算（計算在 tracking.py）
+const trackDays = (max) => Math.min(max, Math.max(1, Math.round(Number(localStorage.getItem("trackDays")) || 3)));
+
+function trackBatches(t) {
+  const pct = (v) => (v > 0 ? "+" : "") + (v * 100).toFixed(1) + "%";
+  const box = el("div", {});
+  const input = el("input", { type: "number", min: "1", max: String(t.max_days), step: "1", inputmode: "numeric", id: "trackDays", value: String(trackDays(t.max_days)) });
+  const open = new Set();
+  const cell = (path, n, b) => {
+    const v = path[n - 1];
+    if (isNum(v)) return el("td", { class: tone(v), text: pct(v) });
+    return el("td", { class: "due", text: n > b.days && t.future[n - b.days - 1] ? t.future[n - b.days - 1] + " 後" : "—" });
+  };
+  const fill = (b, n) => {
+    const days = [...new Set([n, 5, 20, 60])];
+    const line = (name, price, path, cls) => el("tr", { class: cls }, el("td", { text: name }), el("td", { text: price }),
+      cell(path, path.length || 1, b), ...days.map((d) => cell(path, d, b)));
+    return el("div", { class: "scroll" }, el("table", { class: "num" },
+      el("thead", {}, el("tr", {}, ...["股票", "當時價", "目前", ...days.map((d) => d + " 天")].map((h) => el("th", { text: h })))),
+      el("tbody", {}, line("這批平均", "", b.mean, "avg"), line("同期 0050", "", b.market, "avg"),
+        ...b.items.map((r) => line(`${r.symbol} ${r.name}${r.old ? "*" : ""}`, fmt(r.price), r.path, "")))));
+  };
+  const draw = () => {
+    const n = trackDays(t.max_days);
+    box.replaceChildren(...t.batches.map((b) => {
+      const at = b.days >= n ? n : b.days, avg = b.mean[at - 1], market = b.market[at - 1];
+      const state = !b.days ? `還沒買進（${t.future[0]} 開盤買）`
+        : `${b.days >= n ? `抱 ${n} 天` : `目前第 ${b.days} 天`}　平均 ${isNum(avg) ? pct(avg) : "—"}，0050 ${isNum(market) ? pct(market) : "—"}`;
+      const d = el("details", { class: "batch" }, el("summary", { text: `${b.date.slice(5)} 名單（${b.items.length} 檔）　${state}` }));
+      const show = () => { if (d.open && d.children.length === 1) d.append(fill(b, n)); };
+      d.open = open.has(b.date);
+      d.addEventListener("toggle", () => { open[d.open ? "add" : "delete"](b.date); show(); });      // 點開才畫，批次多也不會卡
+      show();
+      return d;
+    }));
+  };
+  input.addEventListener("input", () => { if (Number(input.value) >= 1) { localStorage.setItem("trackDays", String(Math.min(t.max_days, Math.round(Number(input.value))))); draw(); } });
+  input.addEventListener("change", () => { input.value = String(trackDays(t.max_days)); });
+  open.add((t.batches.find((b) => b.days >= trackDays(t.max_days)) || t.batches[0]).date);
+  draw();
+  return [el("h3", { text: "逐批紀錄" }),
+    el("label", { class: "trackdays", for: "trackDays" }, el("span", { text: "看抱" }), input, el("span", { text: `天的結果（1～${t.max_days}）` })),
+    el("p", { class: "muted", text: t.batch_note }),
+    fold("為什麼不列入統計？", el("p", { class: "muted", text: t.custom_note })), box];
+}
+
 function renderTracking(t) {
   const pctOr = (v) => (v === null || v === undefined ? "—" : (v > 0 ? "+" : "") + (v * 100).toFixed(1) + "%");
   const tbl = (head, rows) => el("div", { class: "scroll" }, el("table", { class: "num" },
@@ -387,9 +433,7 @@ function renderTracking(t) {
       body.push(tbl(["名單", "持有", "筆數", "賺錢比例", "平均報酬", "平均賺", "平均賠", "贏 0050", "比 0050"],
         t.summary.map((s) => [s.title, s.horizon + " 天", String(s.n), share(s.win), pctOr(s.mean), pctOr(s.avg_win), pctOr(s.avg_loss), share(s.beat), pctOr(s.excess)])));
     }
-    body.push(el("details", {}, el("summary", { text: "最近的逐筆紀錄" }),
-      tbl(["名單日", "股票", "當時價", "5 天", "20 天", "60 天"],
-        t.rows.map((r) => [r.data_date.slice(5), `${r.symbol} ${r.name}${r.list === "trend_v1" ? "*" : ""}`, fmt(r.price), pctOr(r.r5), pctOr(r.r20), pctOr(r.r60)]))));
+    body.push(...trackBatches(t));
   }
   $("tracking").replaceChildren(el("section", { class: "card past" }, ...body));
 }

@@ -19,41 +19,119 @@ BENCH, BENCH_YAHOO = "0050", "0050.TW"       # 績效對照：同一天開盤買
 METHOD = (f"推薦隔天開盤買、持有 N 個交易日收盤賣，扣手續費、證交稅與滑價（約 {ROUND_TRIP_COST:.2%}），再跟同一段期間買 0050 比，"
           "兩邊都含現金股利。「贏 0050」是贏過的比例，「比 0050」是平均差距；這兩欄比賺錢比例重要，"
           "因為大盤大漲時隨便挑也容易賺錢。「平均賺／平均賠」要一起看：賺的次數多但每次賠比較大，合起來還是賠。")
+MAX_DAYS = 60                               # 自訂天數最多看幾天
+BATCHES = 65                                # 逐批紀錄列最近幾批；要比 60 多，抱 60 天的結果才看得到
+CUSTOM_NOTE = ("自訂天數與「目前」只用來看狀況，不列入上面的統計：每個天數都試一遍，總會碰巧有一個特別好看，多半是運氣，"
+               f"不能拿來決定要抱幾天。買賣一次的成本約 {ROUND_TRIP_COST:.2%} 已經扣掉，天數越短影響越大。")
+BATCH_NOTE = ("名單隔天開盤買進算第 1 天，已扣手續費與稅。「12/31 後」是那天收盤後才有結果。"
+              "名稱後面有 * 的是舊規則挑的，只拿來對照，不算進平均。")
 LOG_DAYS = 330                              # 網頁版紀錄保留天數（歷史股價抓一年）
 
 
-def outcome(pick_date: str, hist: dict, horizon: int) -> float | None:
-    """名單日的下一個交易日開盤 -> 第 horizon 個交易日收盤 的毛報酬（含期間領到的現金股利）；還沒到期回傳 None。
+def _traded(hist: dict) -> dict:
+    """拿掉沒開市的假資料列：Yahoo 偶爾會補一根零成交量、價格照抄前一天的 K 棒（例如 2026-10-23），會多算一天。"""
+    vol = hist.get("volume")
+    if vol is None or len(vol) < 2:
+        return hist
+    close = np.asarray(hist["close"], float)
+    fake = np.zeros(len(close), bool)
+    fake[1:] = (np.asarray(vol, float)[1:] == 0) & (close[1:] == close[:-1])
+    if not fake.any():
+        return hist
+    return {**hist, "dates": [d for d, x in zip(hist["dates"], fake) if not x],
+            **{k: np.asarray(hist[k], float)[~fake] for k in ("open", "close", "volume")}}
+
+
+def path(pick_date: str, hist: dict, days: int = MAX_DAYS) -> list[float]:
+    """名單日的下一個交易日開盤買，抱到第 1、2、…、days 個交易日收盤的毛報酬（含期間領到的現金股利）；只到目前有資料的那天。
 
     除息日當天才買的領不到股利，所以只算進場日「之後」除息的。
     """
+    hist = _traded(hist)
     dates = hist["dates"]
     i = int(np.searchsorted(np.array(dates, dtype=str), pick_date, side="right"))
-    j = i + horizon - 1
-    if i >= len(dates) or j >= len(dates):
-        return None
-    entry = float(hist["open"][i])
-    if not entry > 0:
-        return None
-    cash = sum(amt for d, amt in hist.get("dividends", ()) if str(dates[i]) < d <= str(dates[j]))
-    return (float(hist["close"][j]) + cash) / entry - 1
+    if i >= len(dates) or not float(hist["open"][i]) > 0:
+        return []
+    held = [str(d) for d in dates[i:i + days]]
+    cash = np.zeros(len(held))
+    for d, amt in hist.get("dividends", ()):
+        if held[0] < d <= held[-1]:
+            cash[int(np.searchsorted(held, d)):] += amt
+    return [float(x) for x in (np.asarray(hist["close"][i:i + days], float) + cash) / float(hist["open"][i]) - 1]
+
+
+def outcome(pick_date: str, hist: dict, horizon: int) -> float | None:
+    """抱到第 horizon 個交易日收盤的毛報酬；還沒到期回傳 None。"""
+    p = path(pick_date, hist, horizon)
+    return p[-1] if len(p) == horizon else None
 
 
 def evaluate(picks: list[dict], histories: dict[str, dict], bench: dict | None) -> list[dict]:
-    """每筆名單加上 r5 / r20 / r60（扣成本）與 x5 / x20 / x60（比同期買 0050 多賺多少；bench 是 0050 的歷史）。"""
-    out = []
+    """每筆名單加上 r5 / r20 / r60（扣成本）與 x5 / x20 / x60（比同期買 0050 多賺多少；bench 是 0050 的歷史）。
+
+    path 是抱 1、2、3…天的報酬（扣成本），market 是同期 0050 的；給 batches() 顯示自訂天數與目前漲跌用。
+    """
+    out, market = [], {}
     for p in picks:
         row = dict(p)
         if row["list"] == "trend" and row.get("rules", "v1") == "v1":      # 舊規則挑的歸到 v1 那一組
             row["list"] = OLD_TREND
-        h = histories.get(p["symbol"])
+        day, h = p["data_date"], histories.get(p["symbol"])
+        if day not in market:
+            market[day] = path(day, bench) if bench else []
+        row["path"] = [r - ROUND_TRIP_COST for r in path(day, h)] if h else []
+        row["market"] = market[day]
         for n in HORIZONS:
-            r = outcome(p["data_date"], h, n) if h else None
-            b = outcome(p["data_date"], bench, n) if bench else None
-            row[f"r{n}"] = None if r is None else r - ROUND_TRIP_COST
-            row[f"x{n}"] = None if r is None or b is None else r - ROUND_TRIP_COST - b
+            r, b = (v[n - 1] if len(v) >= n else None for v in (row["path"], row["market"]))
+            row[f"r{n}"] = r
+            row[f"x{n}"] = None if r is None or b is None else r - b
         out.append(row)
     return out
+
+
+def batches(rows: list[dict], limit: int = BATCHES) -> list[dict]:
+    """逐批紀錄（新的在前）：同一天的名單一批，同一檔出現在好幾份名單只列一次。給「看第 N 天」用，不進正式統計。
+
+    days：到目前過了幾個交易日；market：同期 0050；mean：這批抱 1、2、3…天的平均（只有舊規則才挑到的不算）。
+    """
+    groups: dict[str, dict[str, dict]] = {}
+    for r in rows:
+        items = groups.setdefault(r["data_date"], {})
+        item = items.setdefault(r["symbol"], {"symbol": r["symbol"], "name": r["name"], "price": r["price"],
+                                              "lists": [], "path": r["path"], "market": r["market"]})
+        item["lists"].append(r["list"])
+    out = []
+    for day in sorted(groups, reverse=True)[:limit]:
+        items = list(groups[day].values())
+        for it in items:
+            it["old"] = it["lists"] == [OLD_TREND]
+        items.sort(key=lambda it: it["old"])                 # 對照組放最後
+        market = items[0]["market"]
+        count = max([len(market)] + [len(it["path"]) for it in items])
+        mean = []
+        for n in range(count):
+            vals = [it["path"][n] for it in items if len(it["path"]) > n and not it["old"]]
+            mean.append(float(np.mean(vals)) if vals else None)
+        out.append({"date": day, "days": count, "market": market, "mean": mean,
+                    "items": [{k: v for k, v in it.items() if k != "market"} for it in items]})
+    return out
+
+
+def upcoming(last: str, holidays: list[str], count: int = MAX_DAYS) -> list[str]:
+    """last（最後一個有資料的交易日）之後的交易日。超出休市表年份的前面加「約」。颱風假無法預知，遇到會往後延。"""
+    closed, known = set(holidays), max((h[:4] for h in holidays), default="")
+    day, out = dt.date.fromisoformat(last), []
+    while len(out) < count:
+        day += dt.timedelta(days=1)
+        if day.weekday() < 5 and day.isoformat() not in closed:
+            out.append(("" if str(day.year) <= known else "約 ") + f"{day.month}/{day.day}")
+    return out
+
+
+def due(batch: dict, n: int, future: list[str]) -> str:
+    """這一批第 n 天的結果哪天收盤後會有；已經過了（個股停牌或抓不到資料）就是「—」。"""
+    k = n - batch["days"] - 1
+    return f"{future[k]} 後" if 0 <= k < len(future) else "—"
 
 
 def by_acceleration(rows: list[dict]) -> list[dict]:

@@ -4,13 +4,13 @@ from __future__ import annotations
 import datetime as dt
 
 from PyQt6.QtCore import QTimer, Qt, pyqtSignal
-from PyQt6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QPushButton, QSizePolicy, QTabWidget,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QPushButton, QSizePolicy,
+                             QSpinBox, QTabWidget, QVBoxLayout, QWidget)
 
 from alphascope import daily
 from alphascope.analysis import market as mk
 from alphascope.analysis import replay, screener, tracking
-from alphascope.data import sources
+from alphascope.data import exchange, sources
 from alphascope.data.service import now_tpe
 from alphascope.theme import Colors, change_color, register_themed
 from alphascope.ui import notify
@@ -404,8 +404,28 @@ class PicksPage(QWidget):
         v.addWidget(W.ExplainLabel("算法：" + tracking.METHOD + "只有收盤定案後的第一次掃描會記錄下來，事後不能修改。"))
         self.sum_table = table(["名單", "持有天數", "筆數", "賺錢比例", "平均報酬", "平均賺", "平均賠", "贏 0050", "比 0050"], 200)
         v.addWidget(self.sum_table, 2)
-        self.detail_table = table(["名單日", "名單", "股票", "當時價", "5 日", "20 日", "60 日"], 220, fit=True)
+        bar = QHBoxLayout()
+        bar.addWidget(W.label("逐批紀錄", bold=True))
+        self.batch_box = QComboBox()
+        self.batch_box.setMinimumWidth(430)
+        self.batch_box.currentIndexChanged.connect(lambda _i: self._show_batch())
+        bar.addWidget(self.batch_box, 1)
+        bar.addWidget(W.label("看抱", "secondary"))
+        self.days_spin = QSpinBox()
+        self.days_spin.setRange(1, tracking.MAX_DAYS)
+        self.days_spin.setSuffix(" 天")
+        self.days_spin.setFixedWidth(100)
+        self.days_spin.setValue(int(self.ctx.cfg.get("track_days", 3)))
+        self.days_spin.valueChanged.connect(self._days_changed)
+        bar.addWidget(self.days_spin)
+        bar.addWidget(W.label(f"的結果（1～{tracking.MAX_DAYS}）", "secondary"))
+        v.addLayout(bar)
+        v.addWidget(W.label(tracking.BATCH_NOTE + tracking.CUSTOM_NOTE, "muted", wrap=True))
+        self.detail_table = table(["股票", "名單", "當時價", "目前", "3 天", "5 天", "20 天", "60 天"], 260, fit=True)
         v.addWidget(self.detail_table, 3)
+        self.detail_table.horizontalHeader().setStretchLastSection(False)
+        self.batches, self.future = [], []
+        self.sum_table.setVisible(False)                     # 還沒有滿 5 天的就不佔位置
         return w
 
     # ───── 掃描 ─────
@@ -539,12 +559,76 @@ class PicksPage(QWidget):
             syms = {p["symbol"]: sources.yahoo_symbol(p["symbol"], p["market"]) for p in picks}
             syms[tracking.BENCH] = tracking.BENCH_YAHOO
             hist = daily.fetch_histories(syms)
-            return tracking.evaluate(picks, hist, hist.get(tracking.BENCH))
+            bench = hist.get(tracking.BENCH)
+            try:
+                holidays = [h["date"] for h in exchange.holidays()]
+            except Exception as e:                           # 只影響「哪天會有」的估計
+                log_error(f"休市日抓取失敗：{e}")
+                holidays = []
+            last = str(bench["dates"][-1]) if bench else now_tpe().date().isoformat()
+            return tracking.evaluate(picks, hist, bench), tracking.upcoming(last, holidays)
 
         run_async(self, work, on_done=self._show_tracking,
                   on_error=lambda m: self.track_note.setText("計算失敗：" + m.splitlines()[0]), key="track")
 
-    def _show_tracking(self, rows):
+    def _days_changed(self, n: int):
+        self.ctx.cfg["track_days"] = n
+        self.ctx.save()
+        self._fill_batches()
+
+    def _fill_batches(self):
+        """批次選單；第一次停在最近一批「已經滿自訂天數」的，之後保留使用者選的那批。"""
+        n, chosen = self.days_spin.value(), self.batch_box.currentData()
+        self.batch_box.blockSignals(True)
+        self.batch_box.clear()
+        for b in self.batches:
+            at = min(b["days"], n)
+            if at:
+                avg, market = (f"{v[at - 1]:+.1%}" if len(v) >= at and v[at - 1] is not None else "—" for v in (b["mean"], b["market"]))
+                state = (f"抱 {n} 天" if b["days"] >= n else f"目前第 {at} 天") + f"　平均 {avg}，0050 {market}"
+            else:
+                state = f"還沒買進（{self.future[0]} 開盤買）"
+            self.batch_box.addItem(f"{b['date']}（{len(b['items'])} 檔）　{state}", b["date"])
+        k = self.batch_box.findData(chosen) if chosen else -1
+        if k < 0:
+            k = next((i for i, b in enumerate(self.batches) if b["days"] >= n), 0)
+        self.batch_box.setCurrentIndex(k)
+        self.batch_box.blockSignals(False)
+        self._show_batch()
+
+    def _show_batch(self):
+        k = self.batch_box.currentIndex()
+        if not 0 <= k < len(self.batches):
+            return
+        b = self.batches[k]
+        days = list(dict.fromkeys([self.days_spin.value(), *tracking.HORIZONS]))
+        heads = ["股票", "名單", "當時價", "目前"] + [f"{n} 天" for n in days]
+        t = self.detail_table
+        t.setRowCount(0)
+        t.setColumnCount(len(heads))
+        t.setHorizontalHeaderLabels(heads)
+        t.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)      # 多的寬度給「名單」欄
+
+        def add(name, lists, price, path):
+            i = t.rowCount()
+            t.insertRow(i)
+            t.setItem(i, 0, cell(name, align_right=False))
+            t.setItem(i, 1, cell(lists, align_right=False))
+            t.setItem(i, 2, cell(price))
+            for col, n in enumerate([max(len(path), 1), *days], 3):
+                v = path[n - 1] if len(path) >= n else None
+                t.setItem(i, col, cell(tracking.due(b, n, self.future), Colors.TEXT_MUTED) if v is None
+                          else cell(f"{v:+.1%}", change_color(v)))
+
+        add("這批平均", "", "", b["mean"])
+        add("同期 0050", "", "", b["market"])
+        for it in b["items"]:
+            add(f"{it['symbol']} {it['name']}{'*' if it['old'] else ''}",
+                "、".join(screener.TITLES[x] for x in it["lists"]), f"{it['price']:,.2f}", it["path"])
+
+    def _show_tracking(self, result):
+        rows, self.future = result
+        self.batches = tracking.batches(rows)
         days = len({r["data_date"] for r in rows})
         matured = sum(1 for r in rows if r["r5"] is not None)
         self.track_note.setText(f"共 {days} 天、{len(rows)} 筆紀錄，其中 {matured} 筆已滿 5 個交易日。"
@@ -566,13 +650,5 @@ class PicksPage(QWidget):
             self.sum_table.setItem(i, 6, pct(s["avg_loss"]))
             self.sum_table.setItem(i, 7, cell("—" if s["beat"] is None else f"{s['beat']:.0%}"))
             self.sum_table.setItem(i, 8, pct(s["excess"]))
-        self.detail_table.setRowCount(0)
-        for r in rows[:300]:
-            i = self.detail_table.rowCount()
-            self.detail_table.insertRow(i)
-            self.detail_table.setItem(i, 0, cell(r["data_date"], align_right=False))
-            self.detail_table.setItem(i, 1, cell(screener.TITLES[r["list"]], align_right=False))
-            self.detail_table.setItem(i, 2, cell(f"{r['symbol']} {r['name']}", align_right=False))
-            self.detail_table.setItem(i, 3, cell(f"{r['price']:,.2f}"))
-            for col, n in ((4, 5), (5, 20), (6, 60)):
-                self.detail_table.setItem(i, col, pct(r[f"r{n}"]))
+        self.sum_table.setVisible(self.sum_table.rowCount() > 0)
+        self._fill_batches()
