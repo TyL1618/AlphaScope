@@ -232,12 +232,12 @@ def parse_mega(page: str) -> dict:
                     _find(r"在外流通單位數" + _N, text), [r[:4] for r in rows])
 
 
-def _fetch_ctbc(fund_id: str) -> dict:
+def _fetch_ctbc(fund_id: str, day: dt.date | None = None) -> dict:
     """官網給每個訪客一個臨時 token，後面的查詢都要帶。日期給今天會回最近一期。"""
     base = "https://www.ctbcinvestments.com.tw/API/"
     token = get_json(base + "home/AuthToken", {"token": ""}, retries=1, body={"token": ""})["Data"]["token"]
     return parse_ctbc(get_json(base + "etf/ETFHoldingWeight", {"token": token}, retries=1,
-                               body={"token": token, "FID": fund_id, "StartDate": f"{now_tpe():%Y-%m-%d}"}))
+                               body={"token": token, "FID": fund_id, "StartDate": f"{day or now_tpe():%Y-%m-%d}"}))
 
 
 def _fetch_allianz(fund_id: str) -> dict:
@@ -248,12 +248,13 @@ def _fetch_allianz(fund_id: str) -> dict:
                                   headers={"X-XSRF-TOKEN": token}, body={"FundID": fund_id, "SearchDate": None}))
 
 
-def _fetch_cathay(fund_id: str) -> dict:
-    """持股一定要指定日期：先問最近一期是哪天。"""
+def _fetch_cathay(fund_id: str, day: dt.date | None = None) -> dict:
+    """持股一定要指定日期：沒指定就先問最近一期是哪天。"""
     base = "https://cwapi.cathaysite.com.tw/api/ETF/"
-    assets = get_json(base + "GetETFAssets", {"FundCode": fund_id}, retries=1)
-    day = _day(assets["result"]["preDate"])
-    return parse_cathay(assets, get_json(base + "GetETFDetailStockList", {"FundCode": fund_id, "SearchDate": day},
+    assets = get_json(base + "GetETFAssets", {"FundCode": fund_id, **({"SearchDate": str(day)} if day else {})},
+                      retries=1)
+    found = _day((assets["result"] or {}).get("preDate"))
+    return parse_cathay(assets, get_json(base + "GetETFDetailStockList", {"FundCode": fund_id, "SearchDate": found},
                                          retries=1))
 
 
@@ -261,28 +262,39 @@ def _page(url: str, params: dict | None = None) -> str:
     return get_bytes(url, params, retries=1).decode("utf-8")
 
 
-def fetch_holding(issuer: str, fund_id: str) -> dict:
-    """最新一期持股。格式不對丟 ValueError / KeyError，連不上丟 NetError。"""
+# 可以查過去的投信：True＝查詢日就是持股日；False＝查詢日是公告日，回的是前一個交易日的持股
+HISTORY = {"nomura": True, "fuhwa": True, "ctbc": True, "cathay": True,
+           "capital": False, "first": False, "kgi": False}
+
+
+def fetch_holding(issuer: str, fund_id: str, day: dt.date | None = None) -> dict:
+    """最新一期持股；給 day 就查過去（只有 HISTORY 裡的投信可以）。格式不對丟 ValueError / KeyError，連不上丟 NetError。"""
+    if day and issuer not in HISTORY:
+        raise ValueError(f"{issuer} 官網不能查過去的持股")
+    iso = str(day) if day else None
     if issuer == "uni":                       # 第一次連會先給 cookie 再轉址，不帶 cookie 會一直繞圈
         return parse_uni(get_bytes("https://www.ezmoney.com.tw/ETF/Fund/Info", {"fundCode": fund_id},
                                    retries=1, cookies=True).decode("utf-8"))
     if issuer == "capital":
         return parse_capital(get_json("https://www.capitalfund.com.tw/CFWeb/api/etf/buyback", retries=1,
-                                      body={"fundId": fund_id, "date": None}))
+                                      body={"fundId": fund_id, "date": iso}))
     if issuer == "nomura":
         return parse_nomura(get_json("https://www.nomurafunds.com.tw/API/ETFAPI/api/Fund/GetFundAssets", retries=1,
-                                     body={"FundID": fund_id, "SearchDate": None}))
+                                     body={"FundID": fund_id, "SearchDate": iso}))
     if issuer == "fuhwa":
+        if day:
+            return parse_fuhwa(get_json("https://www.fhtrust.com.tw/api/assets",
+                                        {"fundID": fund_id, "qDate": f"{day:%Y/%m/%d}"}, retries=1))
         return _latest_fuhwa(fund_id, now_tpe().date())
     if issuer == "first":
         return parse_first(get_json("https://www.fsitc.com.tw/WebAPI.aspx/Get_hd", retries=1,
-                                    body={"pStrFundID": fund_id, "pStrDate": ""}))
+                                    body={"pStrFundID": fund_id, "pStrDate": iso or ""}))
     if issuer == "ctbc":
-        return _fetch_ctbc(fund_id)
+        return _fetch_ctbc(fund_id, day)
     if issuer == "allianz":
         return _fetch_allianz(fund_id)
     if issuer == "cathay":
-        return _fetch_cathay(fund_id)
+        return _fetch_cathay(fund_id, day)
     if issuer == "taishin":
         return parse_taishin(_page("https://www.tsit.com.tw/ETF/Home/ETFSeriesDetail/" + fund_id))
     if issuer == "jpm":
@@ -290,7 +302,7 @@ def fetch_holding(issuer: str, fund_id: str) -> dict:
                                   {"cusip": fund_id, "country": "tw", "role": "twetf", "language": "zh",
                                    "userLoggedIn": "false"}, retries=1))
     if issuer == "kgi":
-        return parse_kgi(_page("https://www.kgifund.com.tw/Fund/RedemptionVC", {"fundID": fund_id, "queryDate": ""}))
+        return parse_kgi(_page("https://www.kgifund.com.tw/Fund/RedemptionVC", {"fundID": fund_id, "queryDate": f"{day:%Y/%m/%d}" if day else ""}))
     if issuer == "sinopac":
         return parse_sinopac(_page("https://sitc.sinopac.com/SinopacEtfs/Etfs/SinglePcf/" + fund_id))
     if issuer == "esun":                      # 跟野村同一套系統、同樣的格式
