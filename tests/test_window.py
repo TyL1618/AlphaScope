@@ -23,6 +23,13 @@ def win(qapp, monkeypatch, tmp_path):
     from alphascope.theme import apply_theme
     apply_theme(qapp, "dark")
     import main
+    from alphascope import daily
+    from alphascope.data.net import NetError
+
+    def offline(*args, **kwargs):                      # 名單頁一顯示就會自動掃描：不擋的話測試真的連網，結束時還要等它跑完
+        raise NetError("測試不連網")
+
+    monkeypatch.setattr(daily, "run_scan", offline)
     w = main.MainWindow(dict(settings.DEFAULTS))
     yield w
     w.close()

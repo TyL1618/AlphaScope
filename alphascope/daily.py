@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import numpy as np
 
@@ -92,7 +93,8 @@ def fetch_histories(syms: dict[str, str], fetch=yahoo_history) -> dict[str, dict
         return {sid: h for sid, h in pool.map(one, syms.items()) if h is not None}
 
 
-def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
+def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE, revenue_cache: Path | None = None) -> dict:
+    """revenue_cache：過去各月營收存放的資料夾（算營收加速要 12 個月）；沒給就每次重抓。"""
     errors: list[str] = []
     progress("抓全市場行情…")
     snapshot = exchange.market_snapshot()
@@ -153,6 +155,12 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
         month, yoy = None, None                       # 抓不到就照舊規則挑，畫面與紀錄都會標明
         errors.append(str(e))
 
+    try:
+        growth = revenue.recent_growth(data_date, revenue_cache, progress)
+    except (NetError, OSError, ValueError) as e:
+        growth = None                                 # 只影響「營收加速」標記，名單照常
+        errors.append(f"營收加速：{e}")
+
     progress("抓季報 EPS…")
     try:
         eps_season, eps = earnings.latest(data_date, {k: h.get("splits", []) for k, h in hist.items()})
@@ -162,7 +170,7 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE) -> dict:
 
     pool: list[dict] = []
     lists = screener.screen(universe, {k: (h["close"], h["volume"]) for k, h in hist.items()},
-                            inst, inst_days, vals, revenue=yoy, eps=eps, pool=pool)
+                            inst, inst_days, vals, revenue=yoy, eps=eps, pool=pool, growth=growth)
     table = reach.load_table()
     for row in lists["top"]:
         row["odds"] = reach.odds(table, hist[row["id"]]["close"])

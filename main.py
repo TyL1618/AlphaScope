@@ -50,7 +50,11 @@ def main() -> int:
     app_settings.save_settings(cfg)
     win.show()
     _close_splash()
-    return app.exec()
+    code = app.exec()
+    from alphascope.ui.worker import stop_all
+    if not stop_all():                       # 還在掃描（最長一兩分鐘）：不等了，不然視窗關了程式還留在背景
+        os._exit(code)
+    return code
 
 
 def install_excepthook():

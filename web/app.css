@@ -75,6 +75,7 @@ nav button[aria-pressed="true"] { border-color: var(--accent); color: var(--acce
 @keyframes slide { from { transform: translateX(-100%); } }
 .warn { color: #d99a00; font-size: .9rem; }
 .rank { opacity: .75; margin-top: 4px; }
+.accel { color: var(--accent); font-size: .9rem; font-weight: 700; }
 .past { margin: 6px 0 10px; }
 .past summary { font-weight: 700; }
 .past table { font-size: .8rem; }

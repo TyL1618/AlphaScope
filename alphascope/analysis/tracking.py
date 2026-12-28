@@ -56,13 +56,28 @@ def evaluate(picks: list[dict], histories: dict[str, dict], bench: dict | None) 
     return out
 
 
+def by_acceleration(rows: list[dict]) -> list[dict]:
+    """名單上的股票改成依「有沒有營收加速」分組；同一天同一檔出現在好幾份名單只算一次。
+
+    開始標記以前的紀錄（accel 是 None）不列入，也不事後補：當天沒記下的不能當證據。舊規則對照組不算名單。
+    """
+    out = {}
+    for r in rows:
+        if r.get("accel") is not None and r["list"] != OLD_TREND:
+            out.setdefault((r["data_date"], r["symbol"]), {**r, "list": "accel_on" if r["accel"] else "accel_off"})
+    return list(out.values())
+
+
 def summarize(rows: list[dict]) -> list[dict]:
-    """依清單 × 持有天數彙總：筆數、賺錢比例、平均、中位數、平均賺、平均賠、贏 0050 的比例、平均比 0050 多賺多少。
+    """依清單 × 持有天數彙總，最後附上「有 / 沒有營收加速」兩組：筆數、賺錢比例、平均、中位數、平均賺、平均賠、贏 0050 的比例、平均比 0050 多賺多少。
 
     avg_win / avg_loss 沒有賺（賠）的紀錄時是 None；beat / excess 抓不到 0050 時是 None。
     """
     out = []
-    for key in sorted({r["list"] for r in rows}):
+    groups = by_acceleration(rows)
+    names = sorted({r["list"] for r in rows}) + sorted({r["list"] for r in groups}, reverse=True)      # 有加速的在前
+    rows = rows + groups
+    for key in names:
         for n in HORIZONS:
             vals = [r[f"r{n}"] for r in rows if r["list"] == key and r[f"r{n}"] is not None]
             if not vals:
@@ -86,6 +101,7 @@ def append_log(log: list[dict], scan: dict) -> list[dict]:
     if scan.get("complete") and not any(r["data_date"] == scan["data_date"] for r in log):
         rules = scan.get("rules", {})
         log += [{"data_date": scan["data_date"], "list": key, "symbol": p["id"], "name": p["name"],
-                 "market": p["market"], "price": p["close"], "rules": rules.get(key, "v1")}
+                 "market": p["market"], "price": p["close"], "rules": rules.get(key, "v1"),
+                 "accel": p.get("accel")}
                 for key, items in scan["lists"].items() for p in items[:TRACKED.get(key)]]
     return log

@@ -273,12 +273,14 @@ function renderPicks(d) {
       el("div", { class: "row" },
         el("strong", { text: (ranked ? `${n + 1}. ` : "") + `${p.id}　${p.name}` }),
         el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　${pct(p.chg_pct)}` })),
+      p.accel ? el("div", { class: "accel", text: "▲ 營收加速" }) : null,
       p.plan ? el("div", { class: "muted num", text: `理由失效價 ${fmt(p.plan.exit_price)}` }) : null,
       size,
       ranked && p.kinds ? el("div", { class: "muted", text: "型態：" + p.kinds.join("、") }) : null,
       el("div", { class: "folds" },
         fold("賺賠試算", table),
         fold("上榜理由", ...p.reasons.map((t) => el("div", { class: "muted", text: "✔ " + t })),
+          p.accel_text ? el("div", { class: "muted rank", text: p.accel_text }) : null,
           p.rank_note ? el("div", { class: "muted rank", text: p.rank_note }) : null,
           p.plan ? el("div", { class: "muted rank", text: "理由失效：" + p.plan.exit }) : null),
         p.risks.length ? fold(`⚠ 風險 ${p.risks.length} 項`, ...p.risks.map((t) => el("div", { class: "warn", text: t }))) : null),
@@ -313,6 +315,7 @@ function splitView(items, details) {
     b.fill = () => {
       const q = position(getBudget(), p.close, null, getWithCosts());
       size.textContent = q.shares ? `可買 ${q.shares.toLocaleString("en-US")} 股` : "買不到 1 股";
+      if (p.accel) size.append("｜▲ 營收加速");
     };
     b.fill();
     return b;

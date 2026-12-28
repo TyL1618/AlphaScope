@@ -18,7 +18,7 @@ from alphascope.ui import widgets as W
 from alphascope.ui.pages.calc_page import money_spin
 from alphascope.ui.pages.stock_page import cell, table
 from alphascope.ui.worker import run_async
-from app_paths import log_error
+from app_paths import data_dir, log_error
 
 CACHE_KEY = "daily:scan"
 TERMS = {"trend": "trend", "pullback": "mean_reversion", "breakout": "breakout"}
@@ -41,6 +41,10 @@ class PickRow(QFrame):
         lay.addLayout(head)
         if rank:
             lay.addWidget(W.label("型態：" + "、".join(pick.get("kinds", [])), "muted", wrap=True))
+        if pick.get("accel"):
+            tag = W.label("▲ " + screener.ACCEL_TAG, bold=True)
+            register_themed(tag, lambda: f"color: {Colors.ACCENT};")
+            lay.addWidget(tag)
         self.pick = pick
         self.size = W.label("", "secondary", wrap=True, bold=True)
         lay.addWidget(self.size)
@@ -69,6 +73,8 @@ class PickRow(QFrame):
             warn = W.label("⚠ " + text, wrap=True)
             register_themed(warn, lambda: f"color: {Colors.WARNING};")
             body.addWidget(warn)
+        if pick.get("accel_text"):
+            body.addWidget(W.label(pick["accel_text"], "muted", wrap=True))
         if pick.get("rank_note"):
             body.addWidget(W.label(pick["rank_note"], "muted", wrap=True))
         if pick.get("plan"):
@@ -186,7 +192,8 @@ class PickItem(QPushButton):
 
     def set_budget(self, costs, budget: float, with_costs: bool):
         p = costs.position(budget, self.pick["close"], None, with_costs=with_costs)
-        self.shares.setText(f"可買 {p['shares']:,} 股" if p["shares"] else "買不到 1 股")
+        self.shares.setText((f"可買 {p['shares']:,} 股" if p["shares"] else "買不到 1 股")
+                            + (f"｜▲ {screener.ACCEL_TAG}" if self.pick.get("accel") else ""))
 
 
 class FitTabs(QTabWidget):
@@ -434,7 +441,7 @@ class PicksPage(QWidget):
         run_async(self, self._work, on_done=self._done, on_error=self._fail, key="scan")
 
     def _work(self):
-        scan = daily.run_scan()
+        scan = daily.run_scan(revenue_cache=data_dir() / "revenue")
         try:
             twii = self.ctx.service.get_prices("^TWII")
         except Exception:

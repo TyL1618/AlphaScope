@@ -80,6 +80,15 @@ def run_async(owner, fn, *args, on_done=None, on_error=None, key: str = "default
     return gen
 
 
+def stop_all(ms: int = 1500) -> bool:
+    """關閉程式用：丟掉還沒開始的工作，稍等正在跑的。回傳 False＝還有工作沒跑完。
+
+    背景工作只抓資料、寫快取（SQLite 交易、先寫暫存檔再改名），中途結束不會弄壞檔案。
+    """
+    _pool.clear()
+    return _pool.waitForDone(ms)
+
+
 def wait_all(ms: int = 30000) -> bool:
     """測試用：等所有背景工作結束。"""
     return _pool.waitForDone(ms)

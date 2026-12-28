@@ -132,6 +132,17 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 2022-10 之後看到的 IC 0.067 沒有重現。這段資料已用掉；之後要驗證新想法只能靠線上紀錄或另一段沒看過的資料。
 `tools/experiment_rank.py` 的 EPS 仍是舊算法（分割前視偏差），重用前要先修。
 
+### 營收加速的驗證（2026-12-28，`research/2026-12-accel/`）
+
+事前登記後用 2009-01～2015-11（沒用過的資料、含下市股）跑一次，持有 20 天：候選股裡營收加速的比沒加速的多 1.11%（t 3.5，5/7 年為正），
+賺錢比例多 3.8 個百分點（t 2.6）；但跟同期 0050（含息）比是 -0.44%（t -1.1）。依事前約定只能當標記，不能宣稱贏 0050。
+
+v0.11.0 依此加上標記，**不影響上榜與排名**：
+- 計算：`revenue.recent_growth()` 取看得到的最近 12 個月（含「當月」與「去年當月」兩欄），`growth()` 算近 3／12 個月合計年增率，`screener.acceleration()` 判斷。定義要跟驗證時一致，不要改；資料不滿 12 個月算沒加速。
+- 快取：過去的月份一個月一個檔，存了不覆寫；最新一期會有公司補申報，每次重抓、不存。桌面版在 `data/revenue/`，網站在 `research-log` 分支的 `revenue/`。第一次要多抓約 44 頁（約一分鐘）。
+- 抓不到時 `accel` 是 None：不標、不分組，名單照常，錯誤寫進 `errors`。
+- 追蹤：名單紀錄多一欄 `accel`（桌面版 `picks` 資料表、網站 `picks_log.json`），`tracking.by_acceleration()` 把所有名單的股票分成有／沒有兩組，同一天同一檔只算一次、不含舊規則對照組。v0.11.0 以前的紀錄沒有這欄，不補。
+
 ### 2.4 名單的觀察期、失效價、歷史回算與價位機率
 
 | 檔案 | 用途 |
@@ -158,6 +169,8 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 存放：GitHub Actions（`pages.yml`）推到 **`research-log` 分支**的 `年/日期.json`。不放 main（不會每天多 commit、不會跟兩台電腦的開發衝突），也不只放網站（部署失敗或重建就沒了）。**只增不改**：已有檔案不覆寫、流程裡不准 force push（`tests/test_web.py` 有守），commit 時間就是當天記下的證明。
 - 規則跟名單追蹤一樣：收盤定案才記、同一資料日只記第一次。14:30 那次通常就定案，所以**當天的法人買賣超多半還沒公布**，`foreign` / `trust` 是前幾天的累計，天數看 `inst_days`。
 - 欄位（`format` 1）：每列是 `screener.features()` 的全部值（`close`、`chg_pct`、`ma20/60/120`、`ma60_up`、`rsi`、`r3m`、`from_high60`、`new_high60`、`prior_high60`、`vol_ratio`、`vol_ann`）加上 `turnover_rank`（當天成交金額名次）、`value20`、`yoy`、`eps`、`eps_up`、`eps_ratio`、`foreign`、`trust`、`inst_days`、`matched`（股價型態符合哪些）、`lists`（含營收條件後符合哪些名單）、`score` / `rank`（綜合分與名次，候選股才有）、`skip`（`no_history` / `bad_data` / `illiquid`）。檔頭有 `rules`、`revenue_month`、`eps_season`、`excluded`（處置 / 全額交割）、`errors`、`app_version`、`commit`。
+- v0.11.0 起每列多 `rev3`、`rev12`（近 3／12 個月營收合計年增率，比例）與 `accel`（true／false；整批抓不到是 null）。
+- 同一個分支的 `revenue/年-月.json` 是各月營收 `{代號: [當月, 去年當月]}`（千元），等下一期公布後才存，供計算營收加速，也只寫一次。
 - **欄位只能加不能改意思**；真的要改就把 `export_web.POOL_FORMAT` +1，並在這裡記下從哪天起。
 - 讀取：`git fetch origin research-log` 後 `git worktree add ../AlphaScope-log origin/research-log`。報酬事後用價格算（隔天開盤進場），紀錄本身不含未來資料。
 - 同一個分支另外存兩種公開揭露資料（v0.10.0；`alphascope/data/disclosures.py` 抓、`tools/research_log.py` 存）。**只收集，不影響名單、排名與畫面**，之後要拿來當條件得先另外驗證：
@@ -273,6 +286,7 @@ FinMind / Yahoo ──net.py──> sources.py ──> service.py ──> store.
 - 2026-12-23：v0.6.1 移除法人買超的排名加分（實驗沒過關），法人買賣超只顯示在理由與風險。部署步驟失敗時自動重試一次。
 - 2026-12-23：v0.7.0 推薦排行（綜合分數）、剔除處置 / 全額交割 / 量能不足、EPS 入理由與風險、預算可買股數、持股跌破季線與虧損提醒。
 - 2026-12-24：v0.7.1 推薦個股加「賺賠試算」（各漲跌幅賺賠金額，`CostModel.ladder`）與「計入手續費與稅」開關，兩邊一致。
+- 2026-12-28：v0.11.0 名單標出「營收加速」，績效追蹤加「有／沒有營收加速」兩組，研究紀錄加對應欄位；上榜與排名規則沒變。關閉視窗時不再等背景掃描跑完（`worker.stop_all()`）；視窗測試不再真的連網掃描。依據是同日的驗證（`research/2026-12-accel/`）。
 - 2026-12-28：v0.10.0 績效追蹤改跟「同期買 0050（含息）」比，股票報酬也計入持有期間的現金股利；彙總表加平均賺、平均賠、贏 0050 的比例（共用說明 `tracking.METHOD`）。研究紀錄加主動式 ETF 每日持股與集保股權分散（見 2.6）。名單規則沒變。
 - 2026-12-27：v0.9.1 研究紀錄：每天完整候選（約 150 檔）與因子值推到 `research-log` 分支（見 2.6）；GitHub Actions 權限改 `contents: write`。名單規則沒變。
 - 2026-12-24：v0.9.0 簡易版（5 檔、金額試算、漲跌機率）、推薦排行左清單右明細、以「簡易 / 完整」取代小白模式。

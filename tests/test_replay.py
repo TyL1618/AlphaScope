@@ -178,7 +178,10 @@ def test_full_scan_applies_revenue_and_survives_its_failure(monkeypatch):
         monkeypatch.setattr(exchange, name, lambda *a: {})
 
     monkeypatch.setattr(revenue, "latest", lambda day: ("2026/11", {"1101": 8.0, "1102": -8.0}))
+    monkeypatch.setattr(revenue, "recent_growth", lambda day, cache, progress: {"1101": (0.3, 0.2)})
     scan = daily.run_scan()
+    assert scan["lists"]["trend"][0]["accel"] is True and scan["lists"]["top"][0]["accel"] is True
+    assert {r["id"]: (r["accel"], r["rev3"]) for r in scan["pool"]} == {"1101": (True, 0.3), "1102": (False, None)}
     assert scan["rules"]["trend"] == "v4" and scan["revenue_month"] == "2026/11"
     assert [p["id"] for p in scan["lists"]["trend"]] == ["1101"] and len(scan["lists"]["trend_v1"]) == 2
     assert not daily.needs_rescan(scan, daily.dt.datetime.fromisoformat(scan["scanned_at"]))
@@ -186,6 +189,12 @@ def test_full_scan_applies_revenue_and_survives_its_failure(monkeypatch):
     def broken(day):
         raise NetError("連線失敗")
 
+    monkeypatch.setattr(revenue, "recent_growth", lambda day, cache, progress: broken(day))
+    marked = scan
+    scan = daily.run_scan()                                                # 只有加速抓不到：名單照常、不標
+    assert [p["id"] for p in scan["lists"]["trend"]] == ["1101"] and scan["lists"]["trend"][0]["accel"] is None
+    assert [p["id"] for p in scan["lists"]["top"]] == [p["id"] for p in marked["lists"]["top"]]
+    assert any(e.startswith("營收加速：") for e in scan["errors"])
     monkeypatch.setattr(revenue, "latest", broken)
     scan = daily.run_scan()
     assert scan["rules"]["trend"] == "v1" and len(scan["lists"]["trend"]) == 2 and "trend_v1" not in scan["lists"]

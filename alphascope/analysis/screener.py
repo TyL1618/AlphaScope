@@ -24,7 +24,8 @@ PLANS = {
 RULES = {"trend": "v4", "pullback": "v3", "breakout": "v3", "top": "v2"}
 OLD_TREND = "trend_v1"      # 趨勢偏強的舊規則（不看營收）：不上畫面，只記錄下來跟新規則對照
 TITLES = {"top": "推薦排行前 5", "trend": "趨勢偏強", "pullback": "多頭中回檔", "breakout": "放量創新高",
-          OLD_TREND: "趨勢偏強（舊版）"}
+          OLD_TREND: "趨勢偏強（舊版）",
+          "accel_on": "有營收加速（合計）", "accel_off": "無營收加速（合計）"}      # 後兩個是績效追蹤的分組，不是名單
 MIN_BARS = 130
 MIN_VALUE20 = 1e8           # 20 日平均成交值低於這個不推薦：平常沒量，想賣可能賣不掉
 PICKS_PER_LIST = 8
@@ -108,6 +109,20 @@ def allowed(key: str, yoy: float | None) -> bool:
     return key != "trend" or (yoy is not None and yoy > 0)
 
 
+ACCEL_TAG = "營收加速"
+ACCEL_NOTE = ("標「營收加速」的是近 3 個月營收年增率高於近 12 個月的股票。只是標記，不影響上榜和排名。"
+              "用 2009～2015 年的資料驗證，抱 20 天比沒加速的平均多 1.1%，但沒有贏過直接買 0050。")
+
+
+def acceleration(g: tuple[float, float] | None) -> tuple[bool, str]:
+    """(是否營收加速, 說明)。g 是 revenue.growth() 的 (近 3 個月, 近 12 個月) 年增率；沒資料算沒加速（跟驗證時相同）。"""
+    if g is None:
+        return False, "營收加速：營收資料不滿 12 個月，無法判斷"
+    on = g[0] > g[1]
+    return on, (f"{'營收加速' if on else '營收沒有加速'}：近 3 個月年增 {g[0]:+,.1%}，"
+                f"{'高於' if on else '沒有高於'}近 12 個月的 {g[1]:+,.1%}")
+
+
 def reasons(key: str, f: dict, inst: tuple[float, float] | None, inst_days: int, yoy: float | None = None) -> list[str]:
     """上榜理由：把這個型態的每個條件連同實際數字列出來，使用者可以自己核對。"""
     c = f["close"]
@@ -175,6 +190,7 @@ def method_steps(market_total: int | None, universe: int) -> list[str]:
         "第三步：抓每檔一年的日 K。半年內有單日漲跌超過 11% 的（資料錯誤或減資、分割）整檔剔除。",
         f"第四步：剔除處置股、全額交割股，以及 20 日平均成交值不到 1 億元的。",
         f"第五步：套三種型態的條件，符合的照綜合分數排序。{TOP_RULE}這個排序沒有通過歷史驗證。",
+        ACCEL_NOTE,
         "限制：利多利空消息、財報內容、產業變化都不在判斷範圍，上榜前後請自己查一下這家公司最近發生什麼事。",
     ]
 
@@ -218,10 +234,12 @@ def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tu
            valuations: dict[str, dict], per_list: int = PICKS_PER_LIST,
            revenue: dict[str, float] | None = None,
            eps: dict[str, tuple] | None = None,
-           pool: list[dict] | None = None) -> dict[str, list[dict]]:
+           pool: list[dict] | None = None,
+           growth: dict[str, tuple[float, float]] | None = None) -> dict[str, list[dict]]:
     """candidates：全市場行情列；history：{id: (close陣列, volume陣列)}；revenue：{id: 月營收年增%}。
 
     有給 revenue 才套營收條件，同時多回傳一份 OLD_TREND（舊規則）供追蹤對照；None＝抓不到，照舊規則。
+    growth：revenue.growth() 的結果，只用來標「營收加速」（accel / accel_text），不影響上榜與排名；None＝抓不到，不標。
     pool：給一個空 list 就把「每一檔掃過的股票」當天的因子值、符合哪些型態、綜合分與名次填進去
     （研究用的完整紀錄，見 pool_row()；不影響名單本身）。
     """
@@ -242,8 +260,11 @@ def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tu
         yoy = revenue.get(s["id"]) if revenue is not None else None
         profit, up = (eps or {}).get(s["id"], (None, None))
         matched = match(f)
+        g = (growth or {}).get(s["id"])
+        accel, accel_text = acceleration(g) if growth is not None else (None, "")
         if pool is not None:
             prow = pool_row(s, n, f, liquidity, i, inst_days.get(s["id"]), yoy, profit, up, matched)
+            prow.update(rev3=round(g[0], 6) if g else None, rev12=round(g[1], 6) if g else None, accel=accel)
             if liquidity < MIN_VALUE20:
                 prow["skip"] = "illiquid"
             pool.append(prow)
@@ -255,7 +276,8 @@ def screen(candidates: list[dict], history: dict[str, tuple], inst: dict[str, tu
                              "close": f["close"], "chg_pct": f["chg_pct"], "rsi": f["rsi"], "r3m": f["r3m"],
                              "reasons": reasons(key, f, i, inst_days.get(s["id"], 1), yoy if key == "trend" else None),
                              "risks": risks(f, valuations.get(s["id"]), i),
-                             "rank_note": rank_note(key, f), "plan": plan(key, f)})
+                             "rank_note": rank_note(key, f), "plan": plan(key, f),
+                             "accel": accel, "accel_text": accel_text})
             if revenue is not None and key == "trend":
                 old.append(row)
             if profit is not None:

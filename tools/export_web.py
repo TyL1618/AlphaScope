@@ -268,17 +268,17 @@ def main(argv: list[str]) -> int:
     write(build_version(), out, "version.json")
     optional(out, "symbols.json", lambda: build_symbols(sources.parse_stock_info(
         sources.finmind("TaiwanStockInfo", token=os.environ.get("FINMIND_TOKEN") or None))))
+    pool_dir = os.environ.get("POOL_LOG_DIR")                # GitHub Actions：research-log 分支的工作目錄
     log = previous_log(out, os.environ.get("SITE_URL", ""))
     scan = None
     try:
-        scan = daily.run_scan()
+        scan = daily.run_scan(revenue_cache=Path(pool_dir) / "revenue" if pool_dir else None)
         fresh = scan.get("complete") and not any(r["data_date"] == scan["data_date"] for r in log)
         log = tracking.append_log(log, scan)
         if fresh:                                            # 每個資料日只推一次
             push_telegram(scan)
     except Exception as e:
         print("WARN scan", type(e).__name__, e)
-    pool_dir = os.environ.get("POOL_LOG_DIR")                # GitHub Actions：research-log 分支的工作目錄
     if scan and pool_dir:
         try:
             saved = save_pool(build_pool_record(scan), Path(pool_dir))
