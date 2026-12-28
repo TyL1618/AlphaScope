@@ -34,6 +34,98 @@ def test_each_issuer_format_parses_to_the_same_shape():
     assert ds.parse_first(first) == {**want, "nav": None, "units": None}
 
 
+WANT = {"date": "2026-12-24", "nav": 100.0, "units": 10.0, "rows": [[c, "甲", 1000, 8.0] for c in CODES]}
+
+
+def _html_table(headers, code="{}"):
+    """手機版的直排表格放前面：要靠表頭認對表格。"""
+    rows = "".join(f"<tr><td>{code.format(c)}</td><td> 甲 </td><td>1,000</td><td>8.00%</td></tr>" for c in CODES)
+    return ("<table><tr><th>股數</th><td>9</td></tr></table>"
+            f"<table><thead><tr>{''.join(f'<th>{h}</th>' for h in headers)}</tr></thead><tbody>{rows}</tbody></table>")
+
+
+def _kgi(headers=("股票代號", "股票名稱", "股數", "權重(%)")):
+    return ("<p>2026/12/28 現金申購買回清單公告</p><li><span>基金淨資產價值(元)</span><span>TWD$100</span></li>"
+            "<span>已發行受益權單位總數</span> <span>10</span><span>與前日已發行單位差異數</span><span>7</span>"
+            "<span>(2026/12/24)每受益權單位淨資產價值(元)</span><span>TWD$10</span>" + _html_table(headers))
+
+
+def test_html_issuers_use_the_holding_date_not_the_announcement_date():
+    taishin = ('日期：<input value="2026-12-28"/><tr><th>基金淨資產價值(元)</th><td>TWD 100</td></tr>'
+               "<tr><th> 已發行受益權單位總數 </th><td> 10 </td></tr><tr><th>2026/12/24每基數實際申購總價金(元)</th></tr>"
+               + _html_table(("代號", "名稱", "股數", "持股權重"), "{} TT"))
+    sinopac = ("<h4>2026/12/28 現金申購買回清單</h4><p>資料日期：2026/12/24</p><td>基金淨資產價值(元)</td><td>NT$ 100</td>"
+               "<td>基金在外流通單位數</td><td>10</td>" + _html_table(("證券代碼", "證券名稱", "股數", "佔基金淨資產之權重(%)")))
+    cell = '<div class="fund-content txt-right">{}</div>'.format
+    mega = ('<div class="si-title">淨資產價值</div><div class="si-amount"> 100 </div><div>在外流通單位數</div><div>10</div>'
+            "<p>資料來源：兆豐投信，2026/12/24</p>"
+            '<div id="fund-content-1"><div id="fund_content_list_1">'
+            + "".join(f'<div class="filed-name">{h}</div>' for h in ("股票代號", "股票名稱", "股數", "持股權重"))
+            + "".join(f'<div class="fund-info content-list-1">{cell(c)}{cell("甲 ")}{cell("1,000")}{cell("8.00 %")}</div>'
+                      for c in CODES)
+            + '</div></div><div id="fund-content-2"><div class="fund-info content-list-2">' + cell("TX") + "</div></div>")
+    assert ds.parse_kgi(_kgi()) == ds.parse_taishin(taishin) == ds.parse_sinopac(sinopac) == ds.parse_mega(mega) == WANT
+
+
+def _allianz(columns=("序號", "股票代號", "股票名稱", "股數", "權重(%)")):
+    return {"Entries": {"Data": {
+        "FundAsset": {"Aum": "100", "Units": "10", "NavDate": "2026/12/24", "PCFDate": "2026/12/28"},
+        "Table": [{"TableTitle": "", "Columns": [], "Rows": [["股票", "TWD$1"]]},
+                  {"TableTitle": "股票 (96.00%)", "Columns": [{"Name": c} for c in columns],
+                   "Rows": [[str(i), c, "甲", "1,000", "8.00%"] for i, c in enumerate(CODES, 1)]}]}}}
+
+
+def test_json_issuers_parse_to_the_same_shape():
+    ctbc = {"Data": {"FundAssets": [{"資料日期": "2026/12/24", "基金淨資產": "100", "基金在外流通單位數": "10"}],
+                     "FundAssetsDetail": [
+                         {"Code": "FUTURE", "Data": [{"code_": "TX", "name_": "x", "qty_": "1", "weights_": "23"}]},
+                         {"Code": "STOCK", "Data": [{"code_": c, "name_": "甲", "qty_": "1,000.00", "weights_": "8.00"}
+                                                    for c in CODES]}]}}
+    assets = {"result": {"preDate": "2026/12/24", "fundNav": "100", "fundOutstandingShares": "10"}}
+    stocks = {"result": [{"stockCode": c, "stockName": "甲", "volumn": "1,000", "weights": "8.00"} for c in CODES]}
+    jpm = {"fundData": {
+        "holdings": {"pcfEquityHoldings": {"effectiveDate": "2026-12-24", "data": [
+            {"securityTicker": c, "securityDescription": "甲", "shares": 1000, "marketValuePercent": 8.0} for c in CODES]}},
+        "breakdowns": {"m12Details": {"data": [{"name": "預收申購總價金(元)", "displayValue": "5"},
+                                               {"name": "2026/12/24 基金淨資產價值(元)", "displayValue": "100"},
+                                               {"name": "2026/12/24 已發行受益權單位總數", "displayValue": "10"}]}}}}
+    span = "<span class=\"number\">{}</span>".format
+    schroder = {"fxPcfSubscriptionRedemptionSection": {
+        "subscriptionRedemption": {"items": [
+            {"attribute": "netAssets", "value": span("&#26032;&#21488;&#24163; 100.00"), "asOfDate": "24.12.2026"},
+            {"attribute": "totalOutstandingUnits", "value": span("10.00")}]},
+        "holdings": {"groups": [{"title": html.escape("股票"),
+                                 "columns": ["股票代號", "股票名稱", "股數", "總金額", "權重 (%)"],
+                                 "rows": [[c + (".TWO" if i % 2 else ".TW"), "甲", span("1,000"), span("9"), span("8.00%")]
+                                          for i, c in enumerate(CODES)]}]}}}
+    assert (ds.parse_ctbc(ctbc) == ds.parse_cathay(assets, stocks) == ds.parse_jpm(jpm) == ds.parse_schroder(schroder)
+            == ds.parse_allianz(_allianz()) == WANT)
+
+
+def test_moved_columns_are_rejected_not_guessed():
+    with pytest.raises(ValueError):
+        ds.parse_kgi(_kgi(("股票代號", "股票名稱", "權重(%)", "股數")))
+    with pytest.raises(ValueError):
+        ds.parse_allianz(_allianz(("股票代號", "序號", "股票名稱", "股數", "權重(%)")))
+
+
+def test_only_taiwan_suffixes_are_removed_from_codes():
+    assert [ds._code(x) for x in ("2330 TT", "2330.TW", "6223.TWO", " 2330 ", "AAPL US", "6857 JP")] == \
+        ["2330", "2330", "6223", "2330", "AAPL US", "6857 JP"]
+
+
+def test_every_listed_issuer_is_handled(monkeypatch):
+    """名單裡的投信都要有對應的抓法：斷線時該丟 NetError，不是「沒有這家投信」。"""
+    def dead(*a, **k):
+        raise NetError("斷線")
+    monkeypatch.setattr(ds, "get_json", dead)
+    monkeypatch.setattr(ds, "get_bytes", dead)
+    monkeypatch.setattr(ds, "_latest_fuhwa", dead)
+    for _, _, issuer, fund_id in ds.FUNDS:
+        with pytest.raises(NetError):
+            ds.fetch_holding(issuer, fund_id)
+
+
 def test_broken_pages_are_rejected_not_recorded():
     rows = [(c, "甲", 1000, 8.0) for c in CODES]
     with pytest.raises(ValueError):

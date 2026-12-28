@@ -68,8 +68,10 @@ def _decode(raw: bytes, encoding: str | None) -> bytes:
 
 
 def get_bytes(url: str, params: dict | None = None, timeout: float = 20.0, retries: int = 2,
-              headers: dict | None = None, body: dict | None = None, cookies: bool = False) -> bytes:
-    """body：有給就改用 POST 送 JSON。cookies：同一次請求的轉址過程要記得 cookie（有些網站先發 cookie 再轉址）。"""
+              headers: dict | None = None, body: dict | None = None,
+              cookies: bool | http.cookiejar.CookieJar = False) -> bytes:
+    """body：有給就改用 POST 送 JSON。cookies：同一次請求的轉址過程要記得 cookie（有些網站先發 cookie 再轉址）；
+    給 CookieJar 就能跨請求共用。"""
     if params:
         url = f"{url}{'&' if '?' in url else '?'}{urllib.parse.urlencode(params)}"
     host = urllib.parse.urlsplit(url).hostname or ""
@@ -81,8 +83,9 @@ def get_bytes(url: str, params: dict | None = None, timeout: float = 20.0, retri
         data = json.dumps(body).encode()
         h["Content-Type"] = "application/json"
     handlers = [urllib.request.HTTPSHandler(context=ssl_context(host))]
-    if cookies:
-        handlers.append(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    if cookies is not False:                  # 空的 CookieJar 是 falsy，不能只寫 if cookies
+        jar = http.cookiejar.CookieJar() if cookies is True else cookies
+        handlers.append(urllib.request.HTTPCookieProcessor(jar))
     opener = urllib.request.build_opener(*handlers)
     last_err: Exception | None = None
     for attempt in range(retries + 1):
@@ -103,8 +106,9 @@ def get_bytes(url: str, params: dict | None = None, timeout: float = 20.0, retri
 
 
 def get_json(url: str, params: dict | None = None, timeout: float = 20.0, retries: int = 2,
-             headers: dict | None = None, body: dict | None = None):
-    raw = get_bytes(url, params, timeout, retries, headers, body)
+             headers: dict | None = None, body: dict | None = None,
+             cookies: bool | http.cookiejar.CookieJar = False):
+    raw = get_bytes(url, params, timeout, retries, headers, body, cookies)
     try:
         return json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as e:
