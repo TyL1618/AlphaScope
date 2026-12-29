@@ -184,7 +184,9 @@ def build_tracking(log: list[dict], fetch=daily.fetch_histories, holidays: tuple
                   "batches": batches, "last": last, "max_days": tracking.MAX_DAYS, "custom_note": tracking.CUSTOM_NOTE,
                   "batch_note": tracking.BATCH_NOTE, "live_note": tracking.LIVE_NOTE if last == live_day else "",
                   "what_if": {"shares": tracking.WHAT_IF_SHARES, "intro": tracking.WHAT_IF_INTRO,
-                              "warn": tracking.WHAT_IF_WARN, "how": tracking.WHAT_IF_HOW},
+                              "warn": tracking.WHAT_IF_WARN, "how": tracking.WHAT_IF_HOW, "top": screener.TRACKED["top"],
+                              "rank_note": tracking.RANK_NOTE, "rank_part": tracking.RANK_PART,
+                              "rank_none": tracking.RANK_NONE},
                   "future": tracking.upcoming(last, [h["date"] for h in holidays])})
 
 
@@ -338,6 +340,13 @@ def main(argv: list[str]) -> int:
             print("WARN pool", type(e).__name__, e)
     if pool_dir:                                             # 跟掃描成敗無關：集保資料錯過一週就補不回來
         research_log.collect(Path(pool_dir))
+        for day in sorted({r["data_date"] for r in log if r["list"] == "top" and not r.get("rank")}):
+            try:
+                p = Path(pool_dir) / day[:4] / f"{day}.json"
+                n = tracking.fill_ranks(log, json.loads(p.read_text(encoding="utf-8"))) if p.exists() else 0
+                print(f"名次 {day}：補 {n} 筆")
+            except Exception as e:
+                print("WARN rank", day, type(e).__name__, e)
     write(log, out, "picks_log.json")                        # 就算今天掃描失敗，舊紀錄也要帶到新版網站
     optional(out, "picks.json", lambda: newer_picks(scan, old_picks))
     try:

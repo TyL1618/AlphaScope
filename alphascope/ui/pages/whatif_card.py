@@ -13,7 +13,7 @@ from alphascope.theme import Colors, change_color, register_themed
 from alphascope.ui import widgets as W
 from alphascope.ui.pages.stock_page import cell, table
 
-HEADS = ["買", "股票", "買進價", "股數", "股價", "賺賠", "漲跌"]
+HEADS = ["買", "名次", "股票", "買進價", "股數", "股價", "賺賠", "漲跌"]
 
 
 class WhatIfCard(W.Card):
@@ -57,7 +57,9 @@ class WhatIfCard(W.Card):
         self.add(warn)
         self.grid = table(HEADS, 240, fit=True)
         self.grid.horizontalHeader().setStretchLastSection(False)
-        self.grid.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.grid.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.ranks = W.label("", "muted", wrap=True)
+        self.add(self.ranks)
         self.add(self.grid)
         self.add(W.label(tracking.WHAT_IF_HOW, "muted", wrap=True))
         self._show_body(False)
@@ -113,6 +115,8 @@ class WhatIfCard(W.Card):
         self._filling = True
         batch = self.batches[k]
         self.items = tracking.what_if_items(batch, self.lite)
+        self.ranks.setText(tracking.rank_note(self.items))
+        ranked = any(it["rank"] for it in self.items)
         self.day_box.clear()
         for n in range(batch["days"], 0, -1):
             self.day_box.addItem(f"到現在（第 {n} 個交易日）" if n == batch["days"] else f"抱 {n} 個交易日", n)
@@ -131,9 +135,10 @@ class WhatIfCard(W.Card):
             price.valueChanged.connect(lambda _v: self._update())
             shares.valueChanged.connect(lambda _v: self._update())
             self.fields[it["symbol"]] = (on, price, shares)
-            for col, w in ((0, on), (2, price), (3, shares)):
+            for col, w in ((0, on), (3, price), (4, shares)):
                 self.grid.setCellWidget(i, col, w)
-            self.grid.setItem(i, 1, cell(f"{it['symbol']} {it['name']}", align_right=False))
+            self.grid.setItem(i, 1, cell(tracking.rank_text(it["rank"], ranked) or "—"))
+            self.grid.setItem(i, 2, cell(f"{it['symbol']} {it['name']}", align_right=False))
             self.grid.setRowHeight(i, 38)
         self.grid.setFixedHeight(self.grid.horizontalHeader().sizeHint().height() + 38 * min(len(self.items), 8) + 6)
         self._filling = False
@@ -163,9 +168,9 @@ class WhatIfCard(W.Card):
         self.result = r
         for i, it in enumerate(self.items):
             close, x = it["held"]["close"], r["rows"].get(it["symbol"])
-            self.grid.setItem(i, 4, cell(f"{close[n - 1]:,.2f}" if len(close) >= n else "沒有資料"))
-            self.grid.setItem(i, 5, cell(f"{x['profit']:+,.0f} 元" if x else "", change_color(x["profit"]) if x else None))
-            self.grid.setItem(i, 6, cell(f"{x['rate']:+.1%}" if x else "", change_color(x["rate"]) if x else None))
+            self.grid.setItem(i, 5, cell(f"{close[n - 1]:,.2f}" if len(close) >= n else "沒有資料"))
+            self.grid.setItem(i, 6, cell(f"{x['profit']:+,.0f} 元" if x else "", change_color(x["profit"]) if x else None))
+            self.grid.setItem(i, 7, cell(f"{x['rate']:+.1%}" if x else "", change_color(x["rate"]) if x else None))
         W.clear_layout(self.compare)
         if not r["rows"]:
             self.total.setText("先勾一檔以上的股票。")

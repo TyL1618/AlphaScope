@@ -32,6 +32,9 @@ WHAT_IF_WARN = "事後挑股票很容易只挑到漲的。這份推薦準不準�
 WHAT_IF_HOW = ("買進價先帶入名單隔天的開盤價，可以改成你自己的價格。「花多少」含手續費，「現在拿回」是用那天的收盤價賣掉、"
                "扣掉手續費與證交稅、加上期間領到的現金股利。「整批都買」是每檔各買一樣多錢，也扣買賣成本；"
                "「都買 0050」沒有扣買賣成本，因為它是拿來長期放著的替代選擇。過去的結果不代表以後。")
+RANK_NOTE = "名次是當天推薦排行的順序，沒有通過歷史驗證：名次高不代表比較會漲。"
+RANK_PART = f"這一天只存了前 {TRACKED['top']} 名，其他的不知道是第幾名。"
+RANK_NONE = "這一天還沒有推薦排行，所以沒有名次。"
 LIVE_NOTE = "更新時今天還沒收盤：「目前」、逐批紀錄和試算用的是當時的盤中價；統計只算已經收盤的日子。"
 LOG_DAYS = 330                              # 網頁版紀錄保留天數（歷史股價抓一年）
 
@@ -110,15 +113,20 @@ def batches(rows: list[dict], limit: int = BATCHES) -> list[dict]:
     """逐批紀錄（新的在前）：同一天的名單一批，同一檔出現在好幾份名單只列一次。給「看第 N 天」用，不進正式統計。
 
     days：到目前過了幾個交易日；market：同期 0050；mean：這批抱 1、2、3…天的平均。
+    rank：當天推薦排行的名次；2026-12-29 以前只記了前 5 名（照名次順序記的），其他的是 None。
     old：只在舊規則對照組裡、當天沒有推薦的，不算進平均；舊規則還在用的那幾天（12-22，或抓不到月營收）是真的名單，要算。
     """
     groups: dict[str, dict[str, dict]] = {}
+    tops: dict[str, int] = {}
     for r in rows:
         items = groups.setdefault(r["data_date"], {})
         item = items.setdefault(r["symbol"], {"symbol": r["symbol"], "name": r["name"], "price": r["price"],
-                                              "lists": [], "old": True, "path": r["path"], "held": r.get("held"),
+                                              "lists": [], "rank": None, "old": True, "path": r["path"], "held": r.get("held"),
                                               "market": r["market"]})
         item["lists"].append(r["list"])
+        if r["list"] == "top":
+            tops[r["data_date"]] = tops.get(r["data_date"], 0) + 1
+        item["rank"] = item["rank"] or r.get("rank") or (tops[r["data_date"]] if r["list"] == "top" else None)
         item["old"] = item["old"] and bool(r.get("control"))
     out = []
     for day in sorted(groups, reverse=True)[:limit]:
@@ -155,10 +163,21 @@ def what_if(batch: dict, items: list[dict], choice: dict[str, tuple[float, int]]
 
 
 def what_if_items(batch: dict, lite: bool) -> list[dict]:
-    """可以勾的股票：當天真的推薦過的；簡易版只給推薦排行那幾檔（當天還沒有排行就全部給）。"""
+    """可以勾的股票：當天真的推薦過的，照名次排；簡易版只給推薦排行那幾檔（當天還沒有排行就全部給）。"""
     items = [it for it in batch["items"] if not it["old"] and it.get("held")]
+    items.sort(key=lambda it: it["rank"] or 999)
     top = [it for it in items if "top" in it["lists"]]
     return top if lite and top else items
+
+
+def rank_text(rank: int | None, ranked: bool) -> str:
+    """ranked：這批有沒有任何一檔有名次。"""
+    return f"第 {rank} 名" if rank else f"{TRACKED['top']} 名外" if ranked else ""
+
+
+def rank_note(items: list[dict]) -> str:
+    have = [bool(it["rank"]) for it in items]
+    return RANK_NONE if not any(have) else RANK_NOTE + ("" if all(have) else RANK_PART)
 
 
 def upcoming(last: str, holidays: list[str], count: int = MAX_DAYS) -> list[str]:
@@ -216,6 +235,19 @@ def summarize(rows: list[dict]) -> list[dict]:
     return out
 
 
+def fill_ranks(log: list[dict], record: dict) -> int:
+    """2026-12-29 以前的紀錄沒存名次：用研究紀錄補。前幾名的順序要跟當天記的完全一樣才補（12-24 那份是 3 天後才掃的，對不上）。"""
+    rows = [r for r in log if r["data_date"] == record["data_date"] and r["list"] != OLD_TREND]
+    ranks = {p["id"]: p["rank"] for p in record["pool"] if p.get("rank")}
+    top = [r["symbol"] for r in rows if r["list"] == "top"]
+    todo = [r for r in rows if not r.get("rank") and r["symbol"] in ranks]
+    if not top or not todo or [ranks.get(s) for s in top] != list(range(1, len(top) + 1)):
+        return 0
+    for r in todo:
+        r["rank"] = ranks[r["symbol"]]
+    return len(todo)
+
+
 def append_log(log: list[dict], scan: dict) -> list[dict]:
     """網頁版的名單紀錄（桌面版存在 userdata.db）：收盤定案才記、同一資料日只記第一次、太舊的丟掉。"""
     cut = (dt.date.fromisoformat(scan["data_date"]) - dt.timedelta(days=LOG_DAYS)).isoformat()
@@ -224,6 +256,6 @@ def append_log(log: list[dict], scan: dict) -> list[dict]:
         rules = scan.get("rules", {})
         log += [{"data_date": scan["data_date"], "list": key, "symbol": p["id"], "name": p["name"],
                  "market": p["market"], "price": p["close"], "rules": rules.get(key, "v1"),
-                 "accel": p.get("accel")}
+                 "accel": p.get("accel"), "rank": p.get("rank")}
                 for key, items in scan["lists"].items() for p in items[:TRACKED.get(key)]]
     return log

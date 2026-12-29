@@ -28,10 +28,14 @@ function whatIf(batch, items, choice, n) {
 }
 
 function whatIfItems(batch, lite) {
-  const items = batch.items.filter((it) => !it.old && it.entry);
+  const items = batch.items.filter((it) => !it.old && it.entry).sort((a, b) => (a.rank || 999) - (b.rank || 999));
   const top = items.filter((it) => it.top);
   return lite && top.length ? top : items;
 }
+
+const rankText = (rank, ranked, top) => (rank ? `第 ${rank} 名` : ranked ? `${top} 名外` : "");
+const rankNote = (items, info) => (!items.some((it) => it.rank) ? info.rank_none
+  : info.rank_note + (items.every((it) => it.rank) ? "" : info.rank_part));
 
 function whatIfCard(t, lite) {
   const info = t.what_if, batches = t.batches.filter((b) => b.days > 0 && whatIfItems(b, lite).length);
@@ -43,7 +47,7 @@ function whatIfCard(t, lite) {
   const daySel = el("select", { "aria-label": "抱到哪一天" });
   const allShares = el("input", { type: "number", min: "1", step: "1", inputmode: "numeric", value: String(info.shares) });
   const list = el("div", { class: "wi-list" }), result = el("div", { "aria-live": "polite" });
-  const count = el("summary", {});
+  const count = el("summary", {}), ranks = el("p", { class: "muted" });
   let batch, items, fields;
 
   const update = () => {
@@ -78,6 +82,8 @@ function whatIfCard(t, lite) {
     items = whatIfItems(batch, lite);
     daySel.replaceChildren(...Array.from({ length: batch.days }, (_, i) => batch.days - i)
       .map((n) => option(n, n === batch.days ? `到現在（第 ${n} 個交易日）` : `抱 ${n} 個交易日`)));
+    const ranked = items.some((it) => it.rank);
+    ranks.textContent = rankNote(items, info);
     fields = {};
     list.replaceChildren(...items.map((it) => {
       const f = fields[it.symbol] = {
@@ -88,7 +94,9 @@ function whatIfCard(t, lite) {
       f.on.checked = true;
       for (const k of ["on", "price", "shares"]) f[k].addEventListener("input", update);
       return el("div", { class: "wi-row" },
-        el("label", { class: "wi-name" }, f.on, el("strong", { text: `${it.name}　${it.symbol}` })), f.out,
+        el("label", { class: "wi-name" }, f.on, el("span", { class: "wi-title" },
+          ranked ? el("span", { class: "wi-rank num", text: rankText(it.rank, ranked, info.top) }) : null,
+          el("strong", { text: `${it.name}　${it.symbol}` }))), f.out,
         el("div", { class: "wi-edit" }, el("label", {}, el("span", { text: "買進價" }), f.price), el("label", {}, el("span", { text: "股數" }), f.shares), f.now));
     }));
     update();
@@ -103,7 +111,7 @@ function whatIfCard(t, lite) {
   batchSel.value = String(start < 0 ? batches.length - 1 : start);
   const body = el("details", {}, count,
     el("div", { class: "chips" }, el("button", { type: "button", text: "全選", click: () => setAll(true) }), el("button", { type: "button", text: "全不選", click: () => setAll(false) }),
-      el("label", { class: "trackdays" }, el("span", { text: "每檔都買" }), allShares, el("span", { text: "股" }))), list);
+      el("label", { class: "trackdays" }, el("span", { text: "每檔都買" }), allShares, el("span", { text: "股" }))), ranks, list);
   body.open = lite;
   load();
   return el("section", { class: "card whatif" }, ...head, el("div", { class: "wi-top" }, batchSel, daySel), result,

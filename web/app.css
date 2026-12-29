@@ -201,6 +201,9 @@ button.mode { flex: none; min-height: 34px; padding: 3px 12px; font-size: .9rem;
 .whatif table td:first-child { white-space: normal; }
 .wi-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
 .wi-name { display: flex; align-items: center; gap: 8px; }
+.wi-name input { flex: none; }
+.wi-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.wi-rank { min-width: 4em; color: var(--sub); font-size: .85rem; }
 .wi-edit { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .wi-edit label { display: flex; align-items: center; gap: 6px; }
 .wi-edit label span { color: var(--sub); font-size: .85rem; white-space: nowrap; }

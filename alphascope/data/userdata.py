@@ -11,7 +11,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS holdings (symbol TEXT PRIMARY KEY, shares REAL NOT NULL, cost REAL);
 CREATE TABLE IF NOT EXISTS picks (
     data_date TEXT NOT NULL, list TEXT NOT NULL, symbol TEXT NOT NULL,
-    name TEXT, market TEXT, price REAL, reasons TEXT, rules TEXT NOT NULL DEFAULT 'v1', accel INTEGER,
+    name TEXT, market TEXT, price REAL, reasons TEXT, rules TEXT NOT NULL DEFAULT 'v1', accel INTEGER, rank INTEGER,
     PRIMARY KEY (data_date, list, symbol)
 );
 CREATE TABLE IF NOT EXISTS docs (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -25,7 +25,7 @@ class UserData:
         with closing(self._conn()) as c, c:
             c.executescript(SCHEMA)
             have = {r[1] for r in c.execute("PRAGMA table_info(picks)")}                 # 舊資料庫補欄位
-            for name, kind in (("rules", "TEXT NOT NULL DEFAULT 'v1'"), ("accel", "INTEGER")):
+            for name, kind in (("rules", "TEXT NOT NULL DEFAULT 'v1'"), ("accel", "INTEGER"), ("rank", "INTEGER")):
                 if name not in have:
                     c.execute(f"ALTER TABLE picks ADD COLUMN {name} {kind}")
 
@@ -56,18 +56,19 @@ class UserData:
                 return 0
             rules = scan.get("rules", {})
             rows = [(scan["data_date"], key, p["id"], p["name"], p["market"], p["close"],
-                     json.dumps(p["reasons"], ensure_ascii=False), rules.get(key, "v1"), p.get("accel"))
+                     json.dumps(p["reasons"], ensure_ascii=False), rules.get(key, "v1"), p.get("accel"), p.get("rank"))
                     for key, items in scan["lists"].items() for p in items[:TRACKED.get(key)]]
-            c.executemany("INSERT OR IGNORE INTO picks(data_date,list,symbol,name,market,price,reasons,rules,accel) "
-                          "VALUES (?,?,?,?,?,?,?,?,?)", rows)
+            c.executemany("INSERT OR IGNORE INTO picks(data_date,list,symbol,name,market,price,reasons,rules,accel,rank) "
+                          "VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
             return len(rows)
 
     def picks(self, since: str = "") -> list[dict]:
+        """照記錄的順序（rowid）：推薦排行是照名次記的，2026-12-29 以前沒存名次，要靠這個順序。"""
         with closing(self._conn()) as c:
-            rows = c.execute("SELECT data_date,list,symbol,name,market,price,rules,accel FROM picks "
-                             "WHERE data_date>=? ORDER BY data_date DESC, list, symbol", (since,)).fetchall()
-        keys = ("data_date", "list", "symbol", "name", "market", "price", "rules")
-        return [{**dict(zip(keys, r)), "accel": None if r[-1] is None else bool(r[-1])} for r in rows]
+            rows = c.execute("SELECT data_date,list,symbol,name,market,price,rules,accel,rank FROM picks "
+                             "WHERE data_date>=? ORDER BY data_date DESC, rowid", (since,)).fetchall()
+        keys = ("data_date", "list", "symbol", "name", "market", "price", "rules", "accel", "rank")
+        return [{**dict(zip(keys, r)), "accel": None if r[7] is None else bool(r[7])} for r in rows]
 
     # ───── JSON 文件（模擬交易帳戶、自組策略） ─────
     def doc(self, key: str) -> str | None:

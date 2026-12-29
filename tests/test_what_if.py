@@ -100,7 +100,7 @@ def test_desktop_card_updates_with_the_choice():
     card.all_shares.setValue(10)
     want = CostModel().held(10, 100.0, 111.5)
     assert card.result["profit"] == pytest.approx(want["profit"]) and f"{want['rate']:+.1%}" in card.total.text()
-    assert card.grid.item(1, 5).text() == "" and card.grid.item(0, 5).text() == f"{want['profit']:+,.0f} 元"
+    assert card.grid.item(1, 6).text() == "" and card.grid.item(0, 6).text() == f"{want['profit']:+,.0f} 元"
     card.set_batches(batches)                                      # 重新整理：改過的都還在
     assert card.result["profit"] == pytest.approx(want["profit"]) and not card.fields["B"][0].isChecked()
     card.day_box.setCurrentIndex(3)                                # 抱 1 天
@@ -115,3 +115,54 @@ def test_desktop_card_updates_with_the_choice():
     for w in (card, lite):
         w.deleteLater()
     APP.processEvents()
+
+
+def _ranked_log():
+    row = lambda s, key, **kw: {"symbol": s, "name": s, "market": "twse", "price": 1.0, "data_date": "2026-03-08", "list": key, "rules": "v2", **kw}
+    return [row("C", "breakout"), row("A", "breakout"), row("B", "pullback"), row("B", "top"), row("A", "top"), row("D", tk.OLD_TREND)]
+
+
+def test_rank_comes_from_the_order_of_the_day_and_gaps_are_not_guessed():
+    b, = tk.batches(tk.evaluate(_ranked_log(), HIST, HIST[tk.BENCH]))
+    items = tk.what_if_items(b, False)
+    assert [(i["symbol"], i["rank"]) for i in items] == [("B", 1), ("A", 2), ("C", None)]      # 照名次排，沒存的放最後
+    assert [tk.rank_text(i["rank"], True) for i in items] == ["第 1 名", "第 2 名", "5 名外"]
+    assert tk.RANK_PART in tk.rank_note(items) and tk.RANK_PART not in tk.rank_note(items[:2])
+    none, = tk.batches(tk.evaluate([r for r in _ranked_log() if r["list"] != "top"], HIST, HIST[tk.BENCH]))
+    assert tk.rank_note(tk.what_if_items(none, True)) == tk.RANK_NONE
+
+
+def test_old_ranks_are_filled_only_when_the_record_matches_that_day():
+    pool = lambda **ranks: {"data_date": "2026-03-08", "pool": [{"id": s, "rank": n} for s, n in ranks.items()]}
+    log = _ranked_log()
+    assert tk.fill_ranks(log, pool(A=1, B=2, C=3)) == 0 and not any(r.get("rank") for r in log)       # 前幾名對不上：不是那天的掃描
+    assert tk.fill_ranks(log, pool(B=1, A=2, C=7, D=4)) == 5
+    assert {r["symbol"]: r.get("rank") for r in log} == {"A": 2, "B": 1, "C": 7, "D": None}
+    assert tk.fill_ranks(log, pool(B=1, A=2, C=9)) == 0 and log[0]["rank"] == 7                       # 補過就不再改
+
+
+def test_new_records_keep_the_rank(tmp_path):
+    from alphascope.data.userdata import UserData
+    pick = lambda s, n: {"id": s, "name": s, "market": "twse", "close": 1.0, "reasons": [], "rank": n}
+    scan = {"complete": True, "data_date": "2026-03-08", "rules": {}, "lists": {"breakout": [pick("A", 2), pick("C", 9)], "top": [pick("Z", 1), pick("A", 2)]}}
+    want = {"A": 2, "C": 9, "Z": 1}
+    assert {r["symbol"]: r["rank"] for r in tk.append_log([], scan)} == want
+    ud = UserData(tmp_path / "u.db")
+    ud.record_scan(scan)
+    assert {r["symbol"]: r["rank"] for r in ud.picks()} == want
+    assert [r["symbol"] for r in ud.picks() if r["list"] == "top"] == ["Z", "A"]                      # 照名次，不是照代號
+
+
+def test_web_orders_and_labels_ranks_like_python():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("沒有 node")
+    t = export_web.build_tracking(_ranked_log(), fetch=lambda syms: {s: HIST[s] for s in syms})
+    src = (WEB / "whatif.js").read_text(encoding="utf-8")
+    code = src[src.index("function whatIfItems("):src.index("function whatIfCard(")]
+    script = (code + f"const t = {json.dumps(t)}, i = whatIfItems(t.batches[0], false);"
+              "console.log(JSON.stringify([i.map((x) => [x.symbol, rankText(x.rank, true, t.what_if.top)]), rankNote(i, t.what_if)]));")
+    got, note = json.loads(subprocess.run([node, "-e", script], capture_output=True, text=True, check=True, encoding="utf-8").stdout)
+    b, = tk.batches(tk.evaluate(_ranked_log(), HIST, HIST[tk.BENCH]))
+    items = tk.what_if_items(b, False)
+    assert got == [[i["symbol"], tk.rank_text(i["rank"], True)] for i in items] and note == tk.rank_note(items)
