@@ -7,7 +7,7 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QButtonGroup, QFrame, QGridLayout, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
-from alphascope.analysis import screener
+from alphascope.analysis import screener, tracking
 from alphascope.theme import Colors, change_color, register_themed
 from alphascope.ui import widgets as W
 from alphascope.ui.pages.calc_page import money_spin
@@ -33,10 +33,12 @@ class LiteCard(QFrame):
         head = QHBoxLayout()
         head.addWidget(W.label(f"{pick['name']}　{pick['id']}", bold=True))
         head.addStretch(1)
-        price = W.label(f"{pick['close']:,.2f} 元　今天 {pick['chg_pct']:+.2%}", mono=True)
+        price = W.label(f"{pick['close']:,.2f} 元　當天 {pick['chg_pct']:+.2%}", mono=True)
         register_themed(price, lambda v=pick["chg_pct"]: f"color: {change_color(v)};")
         head.addWidget(price)
         lay.addLayout(head)
+        if pick.get("again"):
+            lay.addWidget(W.label(pick["again"], "secondary", wrap=True))
 
         p = costs.position(budget, pick["close"], None, with_costs=with_costs)
         buy = (f"{budget:,.0f} 元可買 {p['shares']:,} 股（約 {p['cost']:,.0f} 元）" if p["shares"]
@@ -98,6 +100,8 @@ class LitePage(QWidget):
             top.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
         lay.addLayout(top)
         lay.addWidget(_warning_label("⚠ " + screener.LITE_WARNING))
+        self.timing = W.ExplainLabel()
+        lay.addWidget(self.timing)
 
         bar = QHBoxLayout()
         bar.addWidget(W.label("想投入", "secondary"))
@@ -181,8 +185,10 @@ class LitePage(QWidget):
         if not scan or "top" not in scan.get("lists", {}):
             self.grid.addWidget(W.label(self.picks.info.text(), "muted", wrap=True), 0, 0, 1, COLUMNS)
             self.note.setVisible(False)
+            self.timing.setText("")
             self.foot.setText("")
             return
+        self.timing.setText(tracking.timing_note(scan))
         self.note.setText("⚠ 處置股清單沒抓齊，請自行確認" if scan.get("warnings_ok") is False else "")
         self.note.setVisible(bool(self.note.text()))
         items = scan["lists"]["top"][:screener.LITE_COUNT]

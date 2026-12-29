@@ -72,7 +72,7 @@ def test_picks_and_events_payloads(tmp_path, monkeypatch, capsys):
             "lists": {"trend": [{"id": "2330", "close": float("nan"), "reasons": [], "risks": []}]}}
     picks = export_web.build_picks(scan)
     assert [x["key"] for x in picks["lists"]] == ["top", "trend", "pullback", "breakout"]
-    assert picks["lists"][1]["items"][0]["close"] is None
+    assert picks["lists"][1]["items"][0]["close"] is None and "不是推薦後的成績" in picks["timing"]
     ev = export_web.build_events(__import__("datetime").date(2027, 1, 1), [], [])
     assert ev["items"] and ev["items"][0]["label"]
 

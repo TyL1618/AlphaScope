@@ -42,6 +42,7 @@ button {
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin: 12px 0; }
 .big { font-size: 1.35rem; font-weight: 700; }
 .muted { color: var(--muted); font-size: .85rem; }
+.again { color: var(--sub); font-size: .9rem; margin: 4px 0; }
 .explain { border-left: 3px solid var(--accent); padding-left: 10px; color: var(--sub); }
 .up { color: var(--up); } .down { color: var(--down); } .neutral { color: var(--flat); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.375rem), 1fr)); gap: 10px; }

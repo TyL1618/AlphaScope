@@ -17,14 +17,14 @@ def compose(scan: dict, portfolio: dict | None = None, top: int = TOP) -> str:
     ranked = lists.get("top") or []
     if ranked:
         lines += ["", f"【{screener.TOP_TITLE}】前 {min(len(ranked), 5)} 名", screener.TOP_WARNING]
-        lines += [f"{n}. {p['id']} {p['name']}　{p['close']:,.2f}（{p['chg_pct']:+.1%}）" for n, p in enumerate(ranked[:5], 1)]
+        lines += [f"{n}. {p['id']} {p['name']}　{p['close']:,.2f}（當天 {p['chg_pct']:+.1%}）" for n, p in enumerate(ranked[:5], 1)]
     for key, (title, _rule) in screener.LISTS.items():
         items = lists.get(key) or []
         lines += ["", f"【{title}】{len(items)} 檔" + (f"，列前 {top}" if len(items) > top else "")]
         if not items:
             lines.append("沒有符合條件的股票")
         for p in items[:top]:
-            lines.append(f"・{p['id']} {p['name']}　{p['close']:,.2f}（{p['chg_pct']:+.1%}）")
+            lines.append(f"・{p['id']} {p['name']}　{p['close']:,.2f}（當天 {p['chg_pct']:+.1%}）")
             if p.get("plan"):
                 lines.append(f"　理由失效價 {p['plan']['exit_price']:,.2f}")
     if portfolio and portfolio.get("ok"):

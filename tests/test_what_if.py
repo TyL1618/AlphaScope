@@ -166,3 +166,25 @@ def test_web_orders_and_labels_ranks_like_python():
     b, = tk.batches(tk.evaluate(_ranked_log(), HIST, HIST[tk.BENCH]))
     items = tk.what_if_items(b, False)
     assert got == [[i["symbol"], tk.rank_text(i["rank"], True)] for i in items] and note == tk.rank_note(items)
+
+
+def test_list_says_when_the_numbers_are_from():
+    note = tk.timing_note({"data_date": "2026-12-29", "complete": True, "next_open": "12/30"})
+    assert note.startswith("依 12/29 收盤價挑選，最早 12/30 開盤才能買。") and "不是推薦後的成績" in note
+    live = tk.timing_note({"data_date": "2026-12-30", "complete": False, "next_open": "12/31"})
+    assert "還沒收盤" in live and "12/31" not in live and "不是推薦後的成績" in live
+    assert "掉出去的看不到" not in note
+    assert "掉出去的看不到" in tk.timing_note({"data_date": "2026-12-29", "lists": {"top": [{"again": "x"}]}})
+    assert "最早" not in tk.timing_note({"data_date": "2026-12-29", "complete": True})        # 舊版存下來的掃描沒有這一欄
+
+
+def test_previous_batch_result_starts_from_the_next_open():
+    log = [{"data_date": d, "symbol": s, "list": k} for d, s, k in
+           (("2026-03-11", "A", "top"), ("2026-03-11", "D", tk.OLD_TREND), ("2026-03-10", "B", "trend"), ("2026-03-12", "B", "top"))]
+    rows = lambda: {"top": [{"id": s, "close": 111.5} for s in "ABD"]}
+    lists = rows()
+    tk.mark_previous(lists, HIST, log, "2026-03-12")                                         # 同一天的紀錄不算「前次」
+    assert [r.get("again") for r in lists["top"]] == ["前次 3/11 也上榜：3/12 開盤 111.00 → 現在 111.50（+0.5%，未扣買賣成本）", None, None]
+    lists = rows()
+    tk.mark_previous(lists, HIST, [], "2026-03-12")
+    assert not any("again" in r for r in lists["top"])

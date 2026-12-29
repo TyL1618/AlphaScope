@@ -96,6 +96,7 @@ def build_picks(scan: dict) -> dict:
     history = replay.load_history()
     return clean({"headline": replay.headline(history),
                   **{k: scan[k] for k in ("scanned_at", "session", "data_date", "analysed")},
+                  "timing": tracking.timing_note(scan),
                   "method": screener.method_steps(scan.get("market_total"), scan.get("universe", daily.UNIVERSE_SIZE)),
                   "excluded": len(scan.get("excluded") or []), "warnings_ok": scan.get("warnings_ok", True),
                   "lite": {"count": screener.LITE_COUNT, "days": screener.LITE_DAYS, "warning": screener.LITE_WARNING,
@@ -325,7 +326,7 @@ def main(argv: list[str]) -> int:
     old_picks, old_tracking = (previous_page(out, site, n) for n in ("picks.json", "tracking.json"))
     scan = None
     try:
-        scan = daily.run_scan(revenue_cache=Path(pool_dir) / "revenue" if pool_dir else None)
+        scan = daily.run_scan(revenue_cache=Path(pool_dir) / "revenue" if pool_dir else None, log=log)
         fresh = scan.get("complete") and not any(r["data_date"] == scan["data_date"] for r in log)
         log = tracking.append_log(log, scan)
         if fresh:                                            # 每個資料日只推一次

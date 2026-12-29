@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from alphascope.analysis import reach, screener
+from alphascope.analysis import reach, screener, tracking
 from alphascope.data import earnings, exchange, revenue, sources
 from alphascope.data.net import NetError
 from alphascope.data.service import now_tpe
@@ -110,8 +110,9 @@ def fetch_histories(syms: dict[str, str], fetch=yahoo_history) -> dict[str, dict
         return {sid: h for sid, h in pool.map(one, syms.items()) if h is not None}
 
 
-def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE, revenue_cache: Path | None = None) -> dict:
-    """revenue_cache：過去各月營收存放的資料夾（算營收加速要 12 個月）；沒給就每次重抓。"""
+def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE, revenue_cache: Path | None = None,
+             log: list[dict] | tuple = ()) -> dict:
+    """revenue_cache：過去各月營收存放的資料夾（算營收加速要 12 個月）；沒給就每次重抓。log：過去的名單紀錄，用來標「前次也上榜」。"""
     errors: list[str] = []
     progress("抓全市場行情…")
     snapshot = exchange.market_snapshot()
@@ -191,10 +192,17 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE, revenue_cache
     table = reach.load_table()
     for row in lists["top"]:
         row["odds"] = reach.odds(table, hist[row["id"]]["close"])
+    tracking.mark_previous(lists, hist, list(log), data_date)
+    try:
+        closed = [h["date"] for h in exchange.holidays()]
+    except (NetError, ValueError, KeyError) as e:
+        closed = []                                   # 只影響「最早哪天能買」，會標「約」
+        errors.append(f"休市日：{e}")
     rules = dict(screener.RULES, **({} if yoy is not None else {"trend": "v1"}))
     now = now_tpe()
     return {"scanned_at": now.isoformat(timespec="minutes"), "session": session_name(now),
             "data_date": data_date, "complete": is_complete(data_date, now),
+            "next_open": tracking.upcoming(data_date, closed, 1)[0],
             "market_total": len(snapshot), "universe": len(universe), "analysed": len(hist), "lists": lists, "rules": rules, "revenue_month": month,
             "eps_season": eps_season,
             "excluded": excluded, "warnings_ok": not warn_errors,

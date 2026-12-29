@@ -272,7 +272,8 @@ function renderPicks(d) {
       return el("div", { "data-id": p.id },
       el("div", { class: "row" },
         el("strong", { text: (ranked ? `${n + 1}. ` : "") + `${p.id}　${p.name}` }),
-        el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　${pct(p.chg_pct)}` })),
+        el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　當天 ${pct(p.chg_pct)}` })),
+      p.again ? el("div", { class: "again num", text: p.again }) : null,
       p.accel ? el("div", { class: "accel", text: "▲ 營收加速" }) : null,
       p.plan ? el("div", { class: "muted num", text: `理由失效價 ${fmt(p.plan.exit_price)}` }) : null,
       size,
@@ -290,6 +291,7 @@ function renderPicks(d) {
     });
     box.append(el("section", { class: ranked ? "card ranked" : "card" },
       el("h2", { text: list.title }),
+      ranked && d.timing ? el("p", { class: "explain", text: d.timing }) : null,
       list.warning ? el("p", { class: "warn", text: list.warning }) : null,
       fold(ranked ? "怎麼排的、過去表現" : "篩選條件與觀察期",
         list.note ? el("p", { class: "muted", text: list.note }) : null, el("p", { class: "muted", text: list.rule }),
@@ -310,7 +312,7 @@ function splitView(items, details) {
     const size = el("span", { class: "muted num pick-size" });
     const b = el("button", { type: "button", class: "pick-item", "data-id": p.id, click: () => choose(p.id) },
       el("strong", { text: `${n + 1}. ${p.id}　${p.name}` }),
-      el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　${pct(p.chg_pct)}` }),
+      el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)}　當天 ${pct(p.chg_pct)}` }),
       size);
     b.fill = () => {
       const q = position(getBudget(), p.close, null, getWithCosts());

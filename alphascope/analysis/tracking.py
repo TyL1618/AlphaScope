@@ -191,6 +191,33 @@ def upcoming(last: str, holidays: list[str], count: int = MAX_DAYS) -> list[str]
     return out
 
 
+def timing_note(scan: dict) -> str:
+    """推薦清單上方的說明：用哪天的價格挑的、最早哪天能買。漲跌是挑選前就發生的，常被誤會成推薦後的成績。"""
+    day = f"{int(scan['data_date'][5:7])}/{int(scan['data_date'][8:10])}"
+    if scan.get("complete"):
+        head = f"依 {day} 收盤價挑選" + (f"，最早 {scan['next_open']} 開盤才能買。" if scan.get("next_open") else "。")
+    else:
+        head = f"依 {day} 還沒收盤的價格挑選，名單可能會變，收盤後才定案。"
+    note = head + "「當天」的漲跌在挑選前就發生了，不是推薦後的成績。"
+    if any(r.get("again") for r in (scan.get("lists") or {}).get("top", ())):         # 只看得到還在榜上的，會偏好看
+        note += "「前次也上榜」只列得出還留在清單上的，掉出去的看不到；整批成績請看「如果當時買了」。"
+    return note
+
+
+def mark_previous(lists: dict[str, list[dict]], hist: dict[str, dict], log: list[dict], data_date: str) -> None:
+    """前一批（紀錄裡 data_date 之前最近的那天）也上榜的，加上 again：隔天開盤買到現在的漲跌。舊規則對照組不算上榜。"""
+    before = [r for r in log if r["data_date"] < data_date and r["list"] != OLD_TREND]
+    last = max((r["data_date"] for r in before), default="")
+    symbols = {r["symbol"] for r in before if r["data_date"] == last}
+    md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"
+    for key, rows in lists.items():
+        for row in rows if key != OLD_TREND else ():
+            h = holding(last, hist[row["id"]], 1) if row["id"] in symbols and row["id"] in hist else None
+            if h:
+                row["again"] = (f"前次 {md(last)} 也上榜：{md(h['dates'][0])} 開盤 {h['entry']:,.2f} → 現在 {row['close']:,.2f}"
+                                f"（{row['close'] / h['entry'] - 1:+.1%}，未扣買賣成本）")
+
+
 def due(batch: dict, n: int, future: list[str]) -> str:
     """這一批第 n 天的結果哪天收盤後會有；已經過了（個股停牌或抓不到資料）就是「—」。"""
     k = n - batch["days"] - 1

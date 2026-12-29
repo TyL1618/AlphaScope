@@ -36,10 +36,12 @@ class PickRow(QFrame):
         head = QHBoxLayout()
         head.addWidget(W.label((f"第 {rank} 名　" if rank else "") + f"{pick['id']}　{pick['name']}", bold=True))
         head.addStretch(1)
-        price = W.label(f"{pick['close']:,.2f}　{pick['chg_pct']:+.2%}", mono=True, bold=True)
+        price = W.label(f"{pick['close']:,.2f}　當天 {pick['chg_pct']:+.2%}", mono=True, bold=True)
         register_themed(price, lambda v=pick["chg_pct"]: f"color: {change_color(v)};")
         head.addWidget(price)
         lay.addLayout(head)
+        if pick.get("again"):
+            lay.addWidget(W.label(pick["again"], "secondary", wrap=True))
         if rank:
             lay.addWidget(W.label("型態：" + "、".join(pick.get("kinds", [])), "muted", wrap=True))
         if pick.get("accel"):
@@ -175,7 +177,7 @@ class PickItem(QPushButton):
         lay.setContentsMargins(10, 6, 10, 6)
         lay.setVerticalSpacing(1)
         name = W.label(f"{rank}. {pick['id']}　{pick['name']}", bold=True)
-        price = W.label(f"{pick['close']:,.2f}　{pick['chg_pct']:+.2%}", mono=True)
+        price = W.label(f"{pick['close']:,.2f}　當天 {pick['chg_pct']:+.2%}", mono=True)
         price.setAlignment(Qt.AlignmentFlag.AlignRight)
         register_themed(price, lambda v=pick["chg_pct"]: f"color: {change_color(v)};")
         self.shares = W.label("", "muted")
@@ -312,6 +314,8 @@ class PicksPage(QWidget):
         w = QWidget()
         v = QVBoxLayout(w)
         v.setSpacing(8)
+        self.timing = W.ExplainLabel()
+        v.addWidget(self.timing)
         warn = W.label(screener.TOP_WARNING, bold=True, wrap=True)
         register_themed(warn, lambda: f"color: {Colors.WARNING};")
         v.addWidget(warn)
@@ -466,7 +470,7 @@ class PicksPage(QWidget):
         run_async(self, self._work, on_done=self._done, on_error=self._fail, key="scan")
 
     def _work(self):
-        scan = daily.run_scan(revenue_cache=data_dir() / "revenue")
+        scan = daily.run_scan(revenue_cache=data_dir() / "revenue", log=self.ctx.userdata.picks())
         try:
             twii = self.ctx.service.get_prices("^TWII")
         except Exception:
@@ -508,6 +512,7 @@ class PicksPage(QWidget):
         bear = scan.get("regime") == "空頭"
         self.banner.setText("大盤目前偏空：順勢和突破型態失敗的機率比平常高，寧可少做。" if bear else "")
         self.banner.setVisible(bear)
+        self.timing.setText(tracking.timing_note(scan))
         self._render_top(scan["lists"].get("top", []))
         for key, col in self.columns.items():
             W.clear_layout(col)

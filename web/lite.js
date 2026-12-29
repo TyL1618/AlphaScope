@@ -74,7 +74,8 @@ function liteCard(p, days) {
   return el("section", { class: "card lite-card" },
     el("div", { class: "row" },
       el("strong", { text: `${p.name}　${p.id}` }),
-      el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)} 元　今天 ${pct(p.chg_pct)}` })),
+      el("span", { class: "num " + tone(p.chg_pct), text: `${fmt(p.close)} 元　當天 ${pct(p.chg_pct)}` })),
+    p.again ? el("p", { class: "again num", text: p.again }) : null,
     el("p", { class: "lite-buy num", text: q.shares
       ? `${yuan(budget)} 元可買 ${q.shares.toLocaleString("en-US")} 股（約 ${yuan(q.cost)} 元）` : "這個預算買不到 1 股" }),
     odds ? line("漲到 +10%", 0.10, odds.up_text) : el("p", { class: "muted", text: "這次沒有機率資料" }),
@@ -107,6 +108,7 @@ function renderLite(d) {
   draw();
   $("lite").replaceChildren(
     el("p", { class: "warn", text: "⚠ " + (info.warning || "這是觀察清單，不保證會漲。") }),
+    d.timing ? el("p", { class: "explain", text: d.timing }) : el("span"),
     d.warnings_ok === false ? el("p", { class: "warn", text: "⚠ 處置股清單沒抓齊，請自行確認" }) : el("span"),
     el("div", { class: "lite-controls" },
       el("label", { class: "budget" }, el("span", { text: "想投入（元）" }), budget),

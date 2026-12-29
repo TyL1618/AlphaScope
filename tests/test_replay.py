@@ -176,10 +176,15 @@ def test_full_scan_applies_revenue_and_survives_its_failure(monkeypatch):
     monkeypatch.setattr(daily, "fetch_histories", lambda syms: {s: hist for s in syms})
     for name in ("institutional_twse", "institutional_tpex", "valuations"):
         monkeypatch.setattr(exchange, name, lambda *a: {})
+    monkeypatch.setattr(exchange, "holidays", lambda: [{"date": "2026-12-22", "name": "休市"}])
 
     monkeypatch.setattr(revenue, "latest", lambda day: ("2026/11", {"1101": 8.0, "1102": -8.0}))
     monkeypatch.setattr(revenue, "recent_growth", lambda day, cache, progress: {"1101": (0.3, 0.2)})
-    scan = daily.run_scan()
+    seen = lambda s, key, day="2026-12-18": {"data_date": day, "symbol": s, "list": key}
+    scan = daily.run_scan(log=[seen("1101", "breakout"), seen("1102", "trend_v1"), seen("1102", "trend", "2026-12-17")])
+    assert scan["next_open"] == "12/23" and scan["data_date"] == "2026-12-21"              # 12-22 休市
+    assert all(scan["lists"][k][0]["again"].startswith("前次 12/18 也上榜：12/19 開盤 ") for k in ("trend", "top"))
+    assert ["again" in r for r in scan["lists"]["trend_v1"] if r["id"] == "1102"] == [False]      # 前次只在對照組：不算上榜
     assert scan["lists"]["trend"][0]["accel"] is True and scan["lists"]["top"][0]["accel"] is True
     assert {r["id"]: (r["accel"], r["rev3"]) for r in scan["pool"]} == {"1101": (True, 0.3), "1102": (False, None)}
     assert scan["rules"]["trend"] == "v4" and scan["revenue_month"] == "2026/11"
