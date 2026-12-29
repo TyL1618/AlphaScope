@@ -195,6 +195,16 @@ textarea {
 
 /* 簡易版 */
 button.mode { flex: none; min-height: 34px; padding: 3px 12px; font-size: .9rem; border-color: var(--accent); color: var(--accent); }
+.whatif .wi-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 8px; margin: 8px 0; }
+.whatif .wi-big { font-size: 1.15rem; margin: 10px 0; }
+.whatif .avg td { font-weight: 700; }
+.whatif table td:first-child { white-space: normal; }
+.wi-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.wi-name { display: flex; align-items: center; gap: 8px; }
+.wi-edit { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.wi-edit label { display: flex; align-items: center; gap: 6px; }
+.wi-edit label span { color: var(--sub); font-size: .85rem; white-space: nowrap; }
+.wi-edit input { width: 6.5em; min-height: 36px; }
 .lite-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; }
 .lite-controls .chips { align-items: center; }
 .lite-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 12px; margin: 8px 0; }

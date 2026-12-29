@@ -166,7 +166,12 @@ def build_tracking(log: list[dict], fetch=daily.fetch_histories, holidays: tuple
         for x in (b, *b["items"]):
             x.update({k: [None if v is None else round(v, 5) for v in x[k]] for k in ("market", "mean", "path") if k in x})
         for x in b["items"]:
-            del x["lists"]
+            x["top"] = "top" in x.pop("lists")
+            held = x.pop("held")
+            if held:                                         # 「如果當時買了」用：買進價、每天收盤、領到的股利（沒有就省略）
+                x["entry"], x["close"] = round(held["entry"], 2), [round(v, 2) for v in held["close"]]
+                if any(held["cash"]):
+                    x["cash"] = [round(v, 4) for v in held["cash"]]
     bench = hist.get(tracking.BENCH)
     last = str(bench["dates"][-1]) if bench else max((r["data_date"] for r in rows), default=now_tpe().date().isoformat())
     return clean({"since": min((r["data_date"] for r in rows), default=""),
@@ -177,6 +182,8 @@ def build_tracking(log: list[dict], fetch=daily.fetch_histories, holidays: tuple
                   "stocks_last": max((str(h["dates"][-1]) for s, h in hist.items() if s != tracking.BENCH), default=""),
                   "batches": batches, "last": last, "max_days": tracking.MAX_DAYS, "custom_note": tracking.CUSTOM_NOTE,
                   "batch_note": tracking.BATCH_NOTE,
+                  "what_if": {"shares": tracking.WHAT_IF_SHARES, "intro": tracking.WHAT_IF_INTRO,
+                              "warn": tracking.WHAT_IF_WARN, "how": tracking.WHAT_IF_HOW},
                   "future": tracking.upcoming(last, [h["date"] for h in holidays])})
 
 

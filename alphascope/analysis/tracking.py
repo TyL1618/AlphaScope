@@ -25,6 +25,13 @@ CUSTOM_NOTE = ("自訂天數與「目前」只用來看狀況，不列入上面�
                f"不能拿來決定要抱幾天。買賣一次的成本約 {ROUND_TRIP_COST:.2%} 已經扣掉，天數越短影響越大。")
 BATCH_NOTE = ("名單隔天開盤買進算第 1 天，已扣手續費與稅。「12/31 後」是那天收盤後才有結果。"
               "名稱後面有 * 的是舊規則挑的對照組，當天沒有推薦，不算進平均。")
+WHAT_IF_SHARES = 100                        # 每檔預設股數
+WHAT_IF_INTRO = "選一天的推薦，假設隔天開盤就買，看到現在是賺還是賠。"
+WHAT_IF_ALL = "整批都買（{} 檔，每檔一樣多錢）"
+WHAT_IF_WARN = "事後挑股票很容易只挑到漲的。這份推薦準不準，要看「整批都買」那一行。"
+WHAT_IF_HOW = ("買進價先帶入名單隔天的開盤價，可以改成你自己的價格。「花多少」含手續費，「現在拿回」是用那天的收盤價賣掉、"
+               "扣掉手續費與證交稅、加上期間領到的現金股利。「整批都買」是每檔各買一樣多錢，也扣買賣成本；"
+               "「都買 0050」沒有扣買賣成本，因為它是拿來長期放著的替代選擇。過去的結果不代表以後。")
 LOG_DAYS = 330                              # 網頁版紀錄保留天數（歷史股價抓一年）
 
 
@@ -42,22 +49,28 @@ def _traded(hist: dict) -> dict:
             **{k: np.asarray(hist[k], float)[~fake] for k in ("open", "close", "volume")}}
 
 
-def path(pick_date: str, hist: dict, days: int = MAX_DAYS) -> list[float]:
-    """名單日的下一個交易日開盤買，抱到第 1、2、…、days 個交易日收盤的毛報酬（含期間領到的現金股利）；只到目前有資料的那天。
+def holding(pick_date: str, hist: dict, days: int = MAX_DAYS) -> dict | None:
+    """名單日的下一個交易日開盤買：買進價 entry、第 1、2、…、days 個交易日的收盤 close 與到那天為止每股領到的現金 cash。
 
-    除息日當天才買的領不到股利，所以只算進場日「之後」除息的。
+    除息日當天才買的領不到股利，所以只算進場日「之後」除息的。還沒買進就是 None。
     """
     hist = _traded(hist)
     dates = hist["dates"]
     i = int(np.searchsorted(np.array(dates, dtype=str), pick_date, side="right"))
     if i >= len(dates) or not float(hist["open"][i]) > 0:
-        return []
+        return None
     held = [str(d) for d in dates[i:i + days]]
     cash = np.zeros(len(held))
     for d, amt in hist.get("dividends", ()):
         if held[0] < d <= held[-1]:
             cash[int(np.searchsorted(held, d)):] += amt
-    return [float(x) for x in (np.asarray(hist["close"][i:i + days], float) + cash) / float(hist["open"][i]) - 1]
+    return {"entry": float(hist["open"][i]), "close": [float(x) for x in hist["close"][i:i + days]], "cash": [float(x) for x in cash]}
+
+
+def path(pick_date: str, hist: dict, days: int = MAX_DAYS) -> list[float]:
+    """抱到第 1、2、…、days 個交易日收盤的毛報酬（含期間領到的現金股利）；只到目前有資料的那天。"""
+    h = holding(pick_date, hist, days)
+    return [(c + d) / h["entry"] - 1 for c, d in zip(h["close"], h["cash"])] if h else []
 
 
 def outcome(pick_date: str, hist: dict, horizon: int) -> float | None:
@@ -80,6 +93,7 @@ def evaluate(picks: list[dict], histories: dict[str, dict], bench: dict | None) 
         if day not in market:
             market[day] = path(day, bench) if bench else []
         row["path"] = [r - ROUND_TRIP_COST for r in path(day, h)] if h else []
+        row["held"] = holding(day, h) if h else None
         row["market"] = market[day]
         for n in HORIZONS:
             r, b = (v[n - 1] if len(v) >= n else None for v in (row["path"], row["market"]))
@@ -99,7 +113,8 @@ def batches(rows: list[dict], limit: int = BATCHES) -> list[dict]:
     for r in rows:
         items = groups.setdefault(r["data_date"], {})
         item = items.setdefault(r["symbol"], {"symbol": r["symbol"], "name": r["name"], "price": r["price"],
-                                              "lists": [], "old": True, "path": r["path"], "market": r["market"]})
+                                              "lists": [], "old": True, "path": r["path"], "held": r.get("held"),
+                                              "market": r["market"]})
         item["lists"].append(r["list"])
         item["old"] = item["old"] and bool(r.get("control"))
     out = []
@@ -115,6 +130,32 @@ def batches(rows: list[dict], limit: int = BATCHES) -> list[dict]:
         out.append({"date": day, "days": count, "market": market, "mean": mean,
                     "items": [{k: v for k, v in it.items() if k != "market"} for it in items]})
     return out
+
+
+def what_if(batch: dict, items: list[dict], choice: dict[str, tuple[float, int]], n: int, costs: CostModel) -> dict:
+    """「如果當時買了」：choice 是 {代號: (買進價, 股數)}，抱到第 n 個交易日。
+
+    rate 是你選的（照填的價格與股數）；batch 是 items 這幾檔各買一樣多錢；market 是同期 0050。web/whatif.js 有同一份。
+    """
+    rows = {}
+    for it in items:
+        h = it.get("held")
+        if it["symbol"] in choice and h and len(h["close"]) >= n:
+            price, shares = choice[it["symbol"]]
+            if price > 0 and shares > 0:
+                rows[it["symbol"]] = costs.held(shares, price, h["close"][n - 1], h["cash"][n - 1])
+    paid, back = sum(r["paid"] for r in rows.values()), sum(r["back"] for r in rows.values())
+    every = [it["path"][n - 1] for it in items if len(it["path"]) >= n]
+    return {"rows": rows, "paid": paid, "back": back, "profit": back - paid, "rate": back / paid - 1 if paid > 0 else None,
+            "batch": float(np.mean(every)) if every else None, "batch_count": len(every),
+            "market": batch["market"][n - 1] if len(batch["market"]) >= n else None}
+
+
+def what_if_items(batch: dict, lite: bool) -> list[dict]:
+    """可以勾的股票：當天真的推薦過的；簡易版只給推薦排行那幾檔（當天還沒有排行就全部給）。"""
+    items = [it for it in batch["items"] if not it["old"] and it.get("held")]
+    top = [it for it in items if "top" in it["lists"]]
+    return top if lite and top else items
 
 
 def upcoming(last: str, holidays: list[str], count: int = MAX_DAYS) -> list[str]:

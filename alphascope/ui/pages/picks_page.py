@@ -17,6 +17,7 @@ from alphascope.ui import notify
 from alphascope.ui import widgets as W
 from alphascope.ui.pages.calc_page import money_spin
 from alphascope.ui.pages.stock_page import cell, table
+from alphascope.ui.pages.whatif_card import WhatIfCard
 from alphascope.ui.worker import run_async
 from app_paths import data_dir, log_error
 
@@ -208,6 +209,7 @@ class FitTabs(QTabWidget):
 
 class PicksPage(QWidget):
     changed = pyqtSignal()          # 掃描結果或狀態變了（簡易版跟著重畫）
+    tracked = pyqtSignal(list)      # 逐批紀錄算好了（簡易版的「如果當時買了」也用）
 
     def __init__(self, ctx):
         super().__init__()
@@ -399,6 +401,9 @@ class PicksPage(QWidget):
     def _build_track(self) -> QWidget:
         w = QWidget()
         v = QVBoxLayout(w)
+        self.what_if = WhatIfCard(self.ctx)
+        self.tracked.connect(self.what_if.set_batches)
+        v.addWidget(self.what_if)
         self.track_note = W.label("", "secondary", wrap=True)
         v.addWidget(self.track_note)
         v.addWidget(W.ExplainLabel("算法：" + tracking.METHOD + "只有收盤定案後的第一次掃描會記錄下來，事後不能修改。"))
@@ -553,6 +558,7 @@ class PicksPage(QWidget):
         if not picks:
             self.track_note.setText("還沒有紀錄。收盤後（14:30 以後）掃描一次，名單就會存下來；"
                                     "滿 5 個交易日後開始看得到結果。")
+            self.tracked.emit([])
             return
         self.track_note.setText(f"計算中…（{len(picks)} 筆紀錄）")
 
@@ -630,6 +636,7 @@ class PicksPage(QWidget):
     def _show_tracking(self, result):
         rows, self.future = result
         self.batches = tracking.batches(rows)
+        self.tracked.emit(self.batches)
         days = len({r["data_date"] for r in rows})
         matured = sum(1 for r in rows if r["r5"] is not None)
         self.track_note.setText(f"共 {days} 天、{len(rows)} 筆紀錄，其中 {matured} 筆已滿 5 個交易日。"

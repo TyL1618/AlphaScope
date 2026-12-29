@@ -38,6 +38,7 @@
 - 新增名詞引用（`term_link` / `HelpButton` / `term=`）前先在 `glossary.py` 補名詞，否則 `test_glossary.py` 會紅燈。
 - 頁面耗時工作一律走 `ui/worker.run_async()`，不要在主執行緒連網。
 - 績效追蹤的正式統計只有 5／20／60 天；自訂天數與「目前」只看狀況，不可以加進統計，也不可以拿來挑最好的天數。
+- 「如果當時買了」的結果一定要同時列出「整批都買」和「都買 0050」，預設全選，不可以只顯示使用者自己挑的。
 - 名單績效追蹤三原則：只記收盤定案、同一資料日只記第一次、隔天開盤進場（`data/userdata.py`、`analysis/tracking.py`）。
 - 連證交所 / 櫃買要走 `net.ssl_context()`，不要整個關掉憑證驗證。
 - `userdata.db` 是使用者資料（持股、名單紀錄），不可當快取清掉。
@@ -46,13 +47,14 @@
 - 分頁名稱四個字；網頁版的次要說明用 `fold()` 收合，不要攤開長段文字。
 - 網頁版靠 `data/version.json` 自動更新、`sw.js` 先連網：不要改回快取優先；新增 `web/*.js` 要加進 `sw.js` 的 `SHELL`。
 - Telegram token 在網址裡：錯誤訊息、log、備份檔都不可以帶到 token。
-- 網頁版的分析走 `alphascope/webapi.py`：不要在 JavaScript 重寫計算（唯一例外：`app.js` 的 `position()` / `ladder()`，有測試比對）；新依賴模組要加進 `tools/export_web.py` 的 `BUNDLE`。
+- 網頁版的分析走 `alphascope/webapi.py`：不要在 JavaScript 重寫計算（例外只有 `app.js` 的 `position()` / `ladder()` 與 `whatif.js`，都有測試比對）；新依賴模組要加進 `tools/export_web.py` 的 `BUNDLE`。
 - 不做放空 / 槓桿 / 當沖；畫面只描述歷史統計，不下「買 / 賣」指令。
 - 名單規則（screener 的 LISTS / features / match / 排序）一改就把 `screener.RULES` 裡那份清單的版本 +1（舊版要對照就像 `trend_v1` 另外記）；新條件先用 `tools/experiment_rules.py` 比過再說。
 - 綜合分排名**沒有通過** 2016～2022 保留期驗證（`research/2026-12-audit/`）。這段資料已經用掉，不可以看著它調因子再拿它當樣本外；`screener.TOP_WARNING` 不可拿掉。
 - 「營收加速」（近 3 個月營收年增 > 近 12 個月）用 2009～2015 年驗證過（`research/2026-12-accel/`）：比沒加速的好，但**沒有贏 0050**，只能當標記，不可寫成會贏大盤。這段資料也用掉了，不可以在上面改參數再試。
 - 績效追蹤的對照是「同期買 0050（含息）」（`tracking.BENCH`），不要改回加權指數（不含股利、買不到）；歷史回算 `replay.py` 仍是跟加權指數比，兩邊數字不能直接對照。
 - 主動式 ETF 加碼測過、**沒過**（`research/2026-12-etf/`）：不放進名單，也不要在 2025-06～2026-11 這段資料上換參數再試。
+- 剔除波動大／漲太多的股票測過、**沒過**（`research/2026-12-avoid/`）：大賠和大賺一起變少，平均沒變好，不要在 2022-10～2026-11 上換參數再試。
 - 交易日曆不要用 0050：它在 2025-06-11～17 因分割停止買賣，會少 5 天；要用台積電（2330）。Yahoo 還會在沒開市的日子補零成交量的假資料（例如 2026-10-23）。
 - 研究紀錄（DEVDOC 2.6）在 `research-log` 分支：只增不改、不准 force push、欄位只能加不能改意思（改了 `export_web.POOL_FORMAT` +1）。
 - `research/` 是當時的原始檔，不要改；`2026-12-audit` 要重跑用版本 `25619ef`，`2026-12-accel` 用 `c92c82d`，`2026-12-etf` 用 `d6b29bd`。

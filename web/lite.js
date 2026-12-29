@@ -113,5 +113,6 @@ function renderLite(d) {
       el("div", { class: "chips" }, el("span", { class: "muted", text: "看多久內" }), ...chips)),
     cards,
     el("p", { class: "muted", text: `${info.odds_short || ""}金額${getWithCosts() ? "已扣手續費與稅" : "未扣手續費與稅"}。資料日 ${d.data_date}。` }),
-    fold("這些數字怎麼來的？", el("p", { class: "muted", text: info.odds_detail || "" })));
+    fold("這些數字怎麼來的？", el("p", { class: "muted", text: info.odds_detail || "" })) || el("span"),
+    whatIfBox.lite);
 }

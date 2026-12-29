@@ -76,6 +76,14 @@ class CostModel:
         back = shares * self.sell_price(sell_at)
         return back - self.fee(back, shares) - self.tax(back, kind) - paid - self.fee(paid, shares)
 
+    def held(self, shares: int, buy_at: float, sell_at: float, cash: float = 0.0, kind: str = "stock") -> dict:
+        """買 shares 股抱到 sell_at 賣掉：花多少、拿回多少（含每股領到 cash 元股利）、賺賠、百分比。web/whatif.js 有同一份。"""
+        paid = shares * self.buy_price(buy_at)
+        paid += self.fee(paid, shares)
+        back = shares * self.sell_price(sell_at)
+        back += shares * cash - self.fee(back, shares) - self.tax(back, kind)
+        return {"paid": paid, "back": back, "profit": back - paid, "rate": back / paid - 1 if paid > 0 else 0.0}
+
     def position(self, budget: float, price: float, exit_price: float | None = None, kind: str = "stock",
                  with_costs: bool = True) -> dict:
         """這筆預算能買幾股、花多少；如果跌到 exit_price 賣掉，約賠多少。

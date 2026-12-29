@@ -435,7 +435,8 @@ function renderTracking(t) {
     }
     body.push(...trackBatches(t));
   }
-  $("tracking").replaceChildren(el("section", { class: "card past" }, ...body));
+  renderWhatIf(t);
+  $("tracking").replaceChildren(whatIfBox.full, el("section", { class: "card past" }, ...body));
 }
 
 async function loadExtra(id, file, draw) {

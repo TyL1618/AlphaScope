@@ -11,6 +11,7 @@ from alphascope.analysis import screener
 from alphascope.theme import Colors, change_color, register_themed
 from alphascope.ui import widgets as W
 from alphascope.ui.pages.calc_page import money_spin
+from alphascope.ui.pages.whatif_card import WhatIfCard
 
 COLUMNS = 3
 HORIZONS = ((5, "1 週"), (15, "3 週"), (60, "3 個月"))
@@ -140,8 +141,27 @@ class LitePage(QWidget):
         how.toggled.connect(show)
         lay.addWidget(how, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(detail)
+
+        # 要抓每一檔的股價，點開才算
+        self.try_btn = QPushButton("▸ 如果當時買了會怎樣？試算以前的推薦")
+        self.try_btn.setProperty("cls", "ghost")
+        self.try_btn.setCheckable(True)
+        self.what_if = WhatIfCard(ctx, lite=True)
+        self.what_if.setVisible(False)
+        self.try_btn.toggled.connect(self._toggle_what_if)
+        picks.tracked.connect(self.what_if.set_batches)
+        lay.addWidget(self.try_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(self.what_if)
         lay.addStretch(1)
         picks.changed.connect(self.render)
+
+    def _toggle_what_if(self, on: bool):
+        self.try_btn.setText(("▾ " if on else "▸ ") + "如果當時買了會怎樣？試算以前的推薦")
+        self.what_if.setVisible(on)
+        if on:
+            if not self.what_if.batches:
+                self.what_if.intro.setText("抓股價中，大約需要半分鐘…")
+            self.picks.load_tracking()
 
     def _budget_changed(self, value: float):
         self.picks.budget.setValue(value)          # 預算兩版共用；存檔與完整版卡片由推薦個股頁處理
