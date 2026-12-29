@@ -37,7 +37,7 @@ def test_fake_bar_on_a_closed_day_is_not_counted():
 
 def test_batches_list_each_stock_once_and_keep_old_rule_out_of_the_mean():
     hist = {"A": _hist(100), "B": _hist(50), "C": _hist(10)}
-    picks = [_pick("C", "2026-03-08", "trend", "v1"), _pick("A", "2026-03-08"), _pick("A", "2026-03-08", "breakout"),
+    picks = [_pick("C", "2026-03-08", tk.OLD_TREND, "v1"), _pick("A", "2026-03-08"), _pick("A", "2026-03-08", "breakout"),
              _pick("B", "2026-03-08"), _pick("A", "2026-03-12")]
     new, old = tk.batches(tk.evaluate(picks, hist, _hist(80)))
     assert (new["date"], new["days"], new["mean"]) == ("2026-03-12", 0, [])          # 還沒買進
@@ -45,6 +45,16 @@ def test_batches_list_each_stock_once_and_keep_old_rule_out_of_the_mean():
     a, b = old["items"][0]["path"], old["items"][1]["path"]
     assert old["days"] == 4 and old["mean"] == pytest.approx([(x + y) / 2 for x, y in zip(a, b)])
     assert a[0] == pytest.approx(108.5 / 108 - 1 - tk.ROUND_TRIP_COST) and old["market"][0] == pytest.approx(88.5 / 88 - 1)
+
+
+def test_old_rule_counts_when_it_was_the_real_list_that_day():
+    """12-22 當天推薦的就是舊規則挑的，全部賠錢；排除掉會讓平均看起來比實際好。"""
+    hist = {"A": _hist(100), "B": _hist(50)}
+    b, = tk.batches(tk.evaluate([_pick("A", "2026-03-08", "trend", "v1"), _pick("B", "2026-03-08", "breakout")], hist, _hist(80)))
+    assert [i["old"] for i in b["items"]] == [False, False]
+    assert b["mean"][0] == pytest.approx(sum(i["path"][0] for i in b["items"]) / 2)
+    both = [_pick("A", "2026-03-08", tk.OLD_TREND, "v1"), _pick("A", "2026-03-08", "breakout")]      # 新舊都挑到：算名單
+    assert tk.batches(tk.evaluate(both, hist, _hist(80)))[0]["items"][0]["old"] is False
 
 
 def test_batches_keep_enough_days_to_see_the_60_day_result():

@@ -24,7 +24,7 @@ BATCHES = 65                                # 逐批紀錄列最近幾批；要�
 CUSTOM_NOTE = ("自訂天數與「目前」只用來看狀況，不列入上面的統計：每個天數都試一遍，總會碰巧有一個特別好看，多半是運氣，"
                f"不能拿來決定要抱幾天。買賣一次的成本約 {ROUND_TRIP_COST:.2%} 已經扣掉，天數越短影響越大。")
 BATCH_NOTE = ("名單隔天開盤買進算第 1 天，已扣手續費與稅。「12/31 後」是那天收盤後才有結果。"
-              "名稱後面有 * 的是舊規則挑的，只拿來對照，不算進平均。")
+              "名稱後面有 * 的是舊規則挑的對照組，當天沒有推薦，不算進平均。")
 LOG_DAYS = 330                              # 網頁版紀錄保留天數（歷史股價抓一年）
 
 
@@ -73,7 +73,7 @@ def evaluate(picks: list[dict], histories: dict[str, dict], bench: dict | None) 
     """
     out, market = [], {}
     for p in picks:
-        row = dict(p)
+        row = dict(p, control=p["list"] == OLD_TREND)        # 記的時候就是對照組；當天真的推薦過的舊規則名單不算
         if row["list"] == "trend" and row.get("rules", "v1") == "v1":      # 舊規則挑的歸到 v1 那一組
             row["list"] = OLD_TREND
         day, h = p["data_date"], histories.get(p["symbol"])
@@ -92,19 +92,19 @@ def evaluate(picks: list[dict], histories: dict[str, dict], bench: dict | None) 
 def batches(rows: list[dict], limit: int = BATCHES) -> list[dict]:
     """逐批紀錄（新的在前）：同一天的名單一批，同一檔出現在好幾份名單只列一次。給「看第 N 天」用，不進正式統計。
 
-    days：到目前過了幾個交易日；market：同期 0050；mean：這批抱 1、2、3…天的平均（只有舊規則才挑到的不算）。
+    days：到目前過了幾個交易日；market：同期 0050；mean：這批抱 1、2、3…天的平均。
+    old：只在舊規則對照組裡、當天沒有推薦的，不算進平均；舊規則還在用的那幾天（12-22，或抓不到月營收）是真的名單，要算。
     """
     groups: dict[str, dict[str, dict]] = {}
     for r in rows:
         items = groups.setdefault(r["data_date"], {})
         item = items.setdefault(r["symbol"], {"symbol": r["symbol"], "name": r["name"], "price": r["price"],
-                                              "lists": [], "path": r["path"], "market": r["market"]})
+                                              "lists": [], "old": True, "path": r["path"], "market": r["market"]})
         item["lists"].append(r["list"])
+        item["old"] = item["old"] and bool(r.get("control"))
     out = []
     for day in sorted(groups, reverse=True)[:limit]:
         items = list(groups[day].values())
-        for it in items:
-            it["old"] = it["lists"] == [OLD_TREND]
         items.sort(key=lambda it: it["old"])                 # 對照組放最後
         market = items[0]["market"]
         count = max([len(market)] + [len(it["path"]) for it in items])

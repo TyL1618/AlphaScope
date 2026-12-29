@@ -427,7 +427,7 @@ function renderTracking(t) {
       fold("什麼時候會有？", el("p", { class: "muted", text: "每個交易日收盤後記下當天的推薦個股，滿 5 個交易日後開始看得到結果。" })));
   } else {
     body.push(el("p", { class: "muted", text: `${t.since} 起 ${t.count} 筆，${t.matured} 筆滿 5 個交易日` }),
-      fold("怎麼算的？", el("p", { class: "muted", text: `${t.method} 名稱後面有 * 的是趨勢偏強舊規則 v1（不看營收）挑的，只拿來對照。${t.matured < 30 ? "樣本少於 30 筆時，數字參考價值很低。" : ""}` })));
+      fold("怎麼算的？", el("p", { class: "muted", text: `${t.method} 統計表的「舊版」是趨勢偏強舊規則 v1（不看營收）挑的。${t.matured < 30 ? "樣本少於 30 筆時，數字參考價值很低。" : ""}` })));
     if (t.summary.length) {
       const share = (v) => (v === null || v === undefined ? "—" : (v * 100).toFixed(0) + "%");
       body.push(tbl(["名單", "持有", "筆數", "賺錢比例", "平均報酬", "平均賺", "平均賠", "贏 0050", "比 0050"],
