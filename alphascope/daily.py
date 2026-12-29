@@ -38,6 +38,13 @@ def is_complete(data_date: str, now: dt.datetime | None = None) -> bool:
     return bool(data_date) and (data_date < today or (data_date == today and now.hour * 60 + now.minute >= 14 * 60 + 30))
 
 
+def live_day(now: dt.datetime | None = None) -> str:
+    """今天還沒收盤定案就回傳今天的日期（這天的價格不能進正式統計），否則是空字串。"""
+    now = now or now_tpe()
+    today = now.date().isoformat()
+    return "" if is_complete(today, now) else today
+
+
 def keep_newer(old: dict | None, new: dict) -> dict:
     """新掃描的資料日比手上的還舊就留著舊的那份（只更新掃描時間，免得一直重掃）。
 

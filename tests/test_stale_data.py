@@ -49,3 +49,9 @@ def test_unreadable_previous_page_does_not_stop_the_deploy(monkeypatch, tmp_path
     assert ew.previous_page(tmp_path, "https://example.test", "picks.json") is None
     with pytest.raises(urllib.error.URLError):                              # 名單紀錄不能當作空的，會把歷史洗掉
         ew.previous_log(tmp_path, "https://example.test")
+
+
+def test_today_counts_only_after_the_close():
+    import datetime as dt
+    at = lambda h, m: dt.datetime(2026, 12, 30, h, m)
+    assert [daily.live_day(at(*t)) for t in ((8, 0), (11, 9), (14, 29), (14, 30), (23, 0))] == ["2026-12-30"] * 3 + [""] * 2

@@ -157,10 +157,11 @@ def published(out: Path, site: str, name: str, empty):
 
 
 def build_tracking(log: list[dict], fetch=daily.fetch_histories, holidays: tuple | list = ()) -> dict:
+    live_day = daily.live_day()                              # 抓股價之前就先看時間：抓到一半才過 14:30 也不能當成收盤價
     syms = {r["symbol"]: sources.yahoo_symbol(r["symbol"], r["market"]) for r in log}
     syms[tracking.BENCH] = tracking.BENCH_YAHOO
     hist = fetch(syms) if log else {}
-    rows = tracking.evaluate(log, hist, hist.get(tracking.BENCH))
+    rows = tracking.evaluate(log, hist, hist.get(tracking.BENCH), live_day)
     batches = tracking.batches(rows)
     for b in batches:                                        # 五位小數就夠顯示，檔案小很多
         for x in (b, *b["items"]):
@@ -181,7 +182,7 @@ def build_tracking(log: list[dict], fetch=daily.fetch_histories, holidays: tuple
                   "summary": [{**s, "title": screener.TITLES[s["list"]]} for s in tracking.summarize(rows)],
                   "stocks_last": max((str(h["dates"][-1]) for s, h in hist.items() if s != tracking.BENCH), default=""),
                   "batches": batches, "last": last, "max_days": tracking.MAX_DAYS, "custom_note": tracking.CUSTOM_NOTE,
-                  "batch_note": tracking.BATCH_NOTE,
+                  "batch_note": tracking.BATCH_NOTE, "live_note": tracking.LIVE_NOTE if last == live_day else "",
                   "what_if": {"shares": tracking.WHAT_IF_SHARES, "intro": tracking.WHAT_IF_INTRO,
                               "warn": tracking.WHAT_IF_WARN, "how": tracking.WHAT_IF_HOW},
                   "future": tracking.upcoming(last, [h["date"] for h in holidays])})

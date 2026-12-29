@@ -22,7 +22,8 @@ def test_custom_days_switches_columns_and_keeps_the_chosen_batch():
     hist = {"dates": [f"2026-03-{d:02d}" for d in range(1, 13)], "open": price, "close": price + 0.5, "volume": np.ones(12)}
     picks = [{"symbol": "2330", "name": "甲", "price": 1.0, "data_date": d, "list": "pullback", "rules": "v2"}
              for d in ("2026-03-10", "2026-03-08", "2026-03-02")]
-    page._show_tracking((tracking.evaluate(picks, {"2330": hist}, hist), tracking.upcoming("2026-03-12", ["2026-12-25"])))
+    page._show_tracking((tracking.evaluate(picks, {"2330": hist}, hist), tracking.upcoming("2026-03-12", ["2026-12-25"]), tracking.LIVE_NOTE))
+    assert tracking.LIVE_NOTE in page.track_note.text()
     t = page.detail_table
     heads = lambda: [t.horizontalHeaderItem(i).text() for i in range(t.columnCount())]
     row = lambda i: [t.item(i, c).text() for c in range(t.columnCount())]

@@ -57,6 +57,15 @@ def test_old_rule_counts_when_it_was_the_real_list_that_day():
     assert tk.batches(tk.evaluate(both, hist, _hist(80)))[0]["items"][0]["old"] is False
 
 
+def test_price_before_the_close_never_enters_the_official_numbers():
+    picks = [_pick("A", "2026-03-07"), _pick("A", "2026-03-06")]                # 到 3/12 分別是第 5、第 6 天
+    live, done = (tk.evaluate(picks, {"A": _hist()}, _hist(80), d) for d in ("2026-03-12", ""))
+    assert [r["r5"] is None for r in live] == [True, False] and [r["r5"] is None for r in done] == [False, False]
+    assert live[0]["x5"] is None and len(live[0]["path"]) == 5                    # 「目前」照樣看得到
+    assert live[1]["r5"] == done[1]["r5"]
+    assert [s["n"] for s in tk.summarize(live)] == [1] and [s["n"] for s in tk.summarize(done)] == [2]
+
+
 def test_batches_keep_enough_days_to_see_the_60_day_result():
     rows = [{**_pick("A", f"d{i:03d}"), "path": [], "market": []} for i in range(100)]
     got = tk.batches(rows)

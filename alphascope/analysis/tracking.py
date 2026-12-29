@@ -32,6 +32,7 @@ WHAT_IF_WARN = "事後挑股票很容易只挑到漲的。這份推薦準不準�
 WHAT_IF_HOW = ("買進價先帶入名單隔天的開盤價，可以改成你自己的價格。「花多少」含手續費，「現在拿回」是用那天的收盤價賣掉、"
                "扣掉手續費與證交稅、加上期間領到的現金股利。「整批都買」是每檔各買一樣多錢，也扣買賣成本；"
                "「都買 0050」沒有扣買賣成本，因為它是拿來長期放著的替代選擇。過去的結果不代表以後。")
+LIVE_NOTE = "更新時今天還沒收盤：「目前」、逐批紀錄和試算用的是當時的盤中價；統計只算已經收盤的日子。"
 LOG_DAYS = 330                              # 網頁版紀錄保留天數（歷史股價抓一年）
 
 
@@ -50,7 +51,7 @@ def _traded(hist: dict) -> dict:
 
 
 def holding(pick_date: str, hist: dict, days: int = MAX_DAYS) -> dict | None:
-    """名單日的下一個交易日開盤買：買進價 entry、第 1、2、…、days 個交易日的收盤 close 與到那天為止每股領到的現金 cash。
+    """名單日的下一個交易日開盤買：買進價 entry、第 1、2、…、days 個交易日的日期、收盤 close 與到那天為止每股領到的現金 cash。
 
     除息日當天才買的領不到股利，所以只算進場日「之後」除息的。還沒買進就是 None。
     """
@@ -64,7 +65,7 @@ def holding(pick_date: str, hist: dict, days: int = MAX_DAYS) -> dict | None:
     for d, amt in hist.get("dividends", ()):
         if held[0] < d <= held[-1]:
             cash[int(np.searchsorted(held, d)):] += amt
-    return {"entry": float(hist["open"][i]), "close": [float(x) for x in hist["close"][i:i + days]], "cash": [float(x) for x in cash]}
+    return {"entry": float(hist["open"][i]), "dates": held, "close": [float(x) for x in hist["close"][i:i + days]], "cash": [float(x) for x in cash]}
 
 
 def path(pick_date: str, hist: dict, days: int = MAX_DAYS) -> list[float]:
@@ -79,10 +80,11 @@ def outcome(pick_date: str, hist: dict, horizon: int) -> float | None:
     return p[-1] if len(p) == horizon else None
 
 
-def evaluate(picks: list[dict], histories: dict[str, dict], bench: dict | None) -> list[dict]:
+def evaluate(picks: list[dict], histories: dict[str, dict], bench: dict | None, live_day: str = "") -> list[dict]:
     """每筆名單加上 r5 / r20 / r60（扣成本）與 x5 / x20 / x60（比同期買 0050 多賺多少；bench 是 0050 的歷史）。
 
     path 是抱 1、2、3…天的報酬（扣成本），market 是同期 0050 的；給 batches() 顯示自訂天數與目前漲跌用。
+    live_day：還沒收盤的那天（daily.live_day()），盤中價只留在 path，不算進 r / x，不然統計會先出現不準的數字。
     """
     out, market = [], {}
     for p in picks:
@@ -95,8 +97,9 @@ def evaluate(picks: list[dict], histories: dict[str, dict], bench: dict | None) 
         row["path"] = [r - ROUND_TRIP_COST for r in path(day, h)] if h else []
         row["held"] = holding(day, h) if h else None
         row["market"] = market[day]
+        settled = sum(d != live_day for d in row["held"]["dates"]) if row["held"] else 0
         for n in HORIZONS:
-            r, b = (v[n - 1] if len(v) >= n else None for v in (row["path"], row["market"]))
+            r, b = (v[n - 1] if len(v) >= n and n <= settled else None for v in (row["path"], row["market"]))
             row[f"r{n}"] = r
             row[f"x{n}"] = None if r is None or b is None else r - b
         out.append(row)

@@ -563,6 +563,7 @@ class PicksPage(QWidget):
         self.track_note.setText(f"計算中…（{len(picks)} 筆紀錄）")
 
         def work():
+            live_day = daily.live_day()
             syms = {p["symbol"]: sources.yahoo_symbol(p["symbol"], p["market"]) for p in picks}
             syms[tracking.BENCH] = tracking.BENCH_YAHOO
             hist = daily.fetch_histories(syms)
@@ -573,7 +574,8 @@ class PicksPage(QWidget):
                 log_error(f"休市日抓取失敗：{e}")
                 holidays = []
             last = str(bench["dates"][-1]) if bench else now_tpe().date().isoformat()
-            return tracking.evaluate(picks, hist, bench), tracking.upcoming(last, holidays)
+            return (tracking.evaluate(picks, hist, bench, live_day), tracking.upcoming(last, holidays),
+                    tracking.LIVE_NOTE if last == live_day else "")
 
         run_async(self, work, on_done=self._show_tracking,
                   on_error=lambda m: self.track_note.setText("計算失敗：" + m.splitlines()[0]), key="track")
@@ -634,13 +636,14 @@ class PicksPage(QWidget):
                 "、".join(screener.TITLES[x] for x in it["lists"]), f"{it['price']:,.2f}", it["path"])
 
     def _show_tracking(self, result):
-        rows, self.future = result
+        rows, self.future, live_note = result
         self.batches = tracking.batches(rows)
         self.tracked.emit(self.batches)
         days = len({r["data_date"] for r in rows})
         matured = sum(1 for r in rows if r["r5"] is not None)
         self.track_note.setText(f"共 {days} 天、{len(rows)} 筆紀錄，其中 {matured} 筆已滿 5 個交易日。"
-                                + ("　樣本少於 30 筆時，數字參考價值很低。" if matured < 30 else ""))
+                                + ("　樣本少於 30 筆時，數字參考價值很低。" if matured < 30 else "")
+                                + (f"\n{live_note}" if live_note else ""))
 
         def pct(v):
             return cell("—" if v is None else f"{v:+.1%}", None if v is None else change_color(v))
