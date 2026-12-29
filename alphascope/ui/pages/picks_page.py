@@ -473,8 +473,9 @@ class PicksPage(QWidget):
     def _done(self, scan):
         self._busy = False
         self.btn.setEnabled(True)
-        self.ctx.service.store.set_cache(CACHE_KEY, scan)
         added = self.ctx.userdata.record_scan(scan)
+        scan = daily.keep_newer(self.scan, scan)
+        self.ctx.service.store.set_cache(CACHE_KEY, scan)
         self.render(scan)
         notify.auto_send(self, self.ctx, scan)
         self.ctx.status(f"每日掃描完成（{scan['analysed']} 檔）" + (f"，已記錄 {added} 筆供追蹤" if added else ""), 8000)

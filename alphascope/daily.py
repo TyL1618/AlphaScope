@@ -38,6 +38,16 @@ def is_complete(data_date: str, now: dt.datetime | None = None) -> bool:
     return bool(data_date) and (data_date < today or (data_date == today and now.hour * 60 + now.minute >= 14 * 60 + 30))
 
 
+def keep_newer(old: dict | None, new: dict) -> dict:
+    """新掃描的資料日比手上的還舊就留著舊的那份（只更新掃描時間，免得一直重掃）。
+
+    Yahoo 半夜整理資料時，個股會暫時少掉最近一天（2026-12-29 凌晨名單因此從 12-28 退回 12-24）。
+    """
+    if old and old.get("data_date", "") > new["data_date"]:
+        return {**old, "scanned_at": new["scanned_at"], "session": new["session"]}
+    return new
+
+
 def needs_rescan(scan: dict | None, now: dt.datetime | None = None) -> bool:
     """盤前 / 盤中 / 盤後各掃一次；盤中每 30 分鐘更新；週末沿用上次。"""
     if not scan or "top" not in scan.get("lists", {}):      # 舊版程式留下的結果（還沒有推薦排行）

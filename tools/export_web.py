@@ -112,16 +112,47 @@ def build_picks(scan: dict) -> dict:
 
 def previous_log(out: Path, site: str) -> list[dict]:
     """上一次部署的名單紀錄。網站上沒有（404）就從空的開始；其他錯誤直接丟出去，讓這次部署失敗、保留舊版。"""
+    return published(out, site, "picks_log.json", [])
+
+
+def previous_page(out: Path, site: str, name: str) -> dict | None:
+    """上一次部署的頁面資料，拿來在這次抓到的比較舊時頂著用；抓不到就當作沒有。"""
+    try:
+        return published(out, site, name, None)
+    except Exception as e:
+        print("WARN previous", name, type(e).__name__, e)
+        return None
+
+
+def newer_picks(scan: dict | None, old: dict | None) -> dict:
+    """這次的名單；掃描失敗、或資料日比網站上的還舊（Yahoo 半夜會暫時少最近一天）就沿用網站上那份。"""
+    if scan and not (old and old.get("data_date", "") > scan["data_date"]):
+        return build_picks(scan)
+    if not old:
+        raise ValueError("掃描失敗，網站上也沒有上一份名單")
+    print(f"WARN picks 沿用上一份名單（資料日 {old.get('data_date')}；這次 {scan['data_date'] if scan else '掃描失敗'}）")
+    return old
+
+
+def newer_tracking(new: dict, old: dict | None) -> dict:
+    """個股股價比網站上的還舊、名單又沒有增加，就沿用上一份，免得已經有的漲跌又變回空白。"""
+    if old and old.get("batches") and new["stocks_last"] < old["last"] and new["count"] <= old["count"]:
+        print(f"WARN tracking 沿用上一份（股價到 {old['last']}；這次只到 {new['stocks_last'] or '沒抓到'}）")
+        return old
+    return new
+
+
+def published(out: Path, site: str, name: str, empty):
     if not site:                                              # 本機執行：接續輸出資料夾裡的
-        p = out / "picks_log.json"
-        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
-    req = urllib.request.Request(site.rstrip("/") + "/data/picks_log.json", headers={"Cache-Control": "no-cache"})
+        p = out / name
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else empty
+    req = urllib.request.Request(f"{site.rstrip('/')}/data/{name}", headers={"Cache-Control": "no-cache"})
     try:
         with urllib.request.urlopen(req, timeout=30) as res:
             return json.loads(res.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            return []
+            return empty
         raise
 
 
@@ -143,6 +174,7 @@ def build_tracking(log: list[dict], fetch=daily.fetch_histories, holidays: tuple
                   "method": tracking.METHOD,
                   "matured": sum(r["r5"] is not None for r in rows),
                   "summary": [{**s, "title": screener.TITLES[s["list"]]} for s in tracking.summarize(rows)],
+                  "stocks_last": max((str(h["dates"][-1]) for s, h in hist.items() if s != tracking.BENCH), default=""),
                   "batches": batches, "last": last, "max_days": tracking.MAX_DAYS, "custom_note": tracking.CUSTOM_NOTE,
                   "batch_note": tracking.BATCH_NOTE,
                   "future": tracking.upcoming(last, [h["date"] for h in holidays])})
@@ -278,7 +310,9 @@ def main(argv: list[str]) -> int:
     optional(out, "symbols.json", lambda: build_symbols(sources.parse_stock_info(
         sources.finmind("TaiwanStockInfo", token=os.environ.get("FINMIND_TOKEN") or None))))
     pool_dir = os.environ.get("POOL_LOG_DIR")                # GitHub Actions：research-log 分支的工作目錄
-    log = previous_log(out, os.environ.get("SITE_URL", ""))
+    site = os.environ.get("SITE_URL", "")
+    log = previous_log(out, site)
+    old_picks, old_tracking = (previous_page(out, site, n) for n in ("picks.json", "tracking.json"))
     scan = None
     try:
         scan = daily.run_scan(revenue_cache=Path(pool_dir) / "revenue" if pool_dir else None)
@@ -297,14 +331,13 @@ def main(argv: list[str]) -> int:
     if pool_dir:                                             # 跟掃描成敗無關：集保資料錯過一週就補不回來
         research_log.collect(Path(pool_dir))
     write(log, out, "picks_log.json")                        # 就算今天掃描失敗，舊紀錄也要帶到新版網站
-    if scan:
-        optional(out, "picks.json", lambda: build_picks(scan))
+    optional(out, "picks.json", lambda: newer_picks(scan, old_picks))
     try:
         holidays = exchange.holidays()
     except Exception as e:                                   # 只影響「哪天會有」的估計，不要連累績效追蹤
         print("WARN holidays", type(e).__name__, e)
         holidays = []
-    optional(out, "tracking.json", lambda: build_tracking(log, holidays=holidays))
+    optional(out, "tracking.json", lambda: newer_tracking(build_tracking(log, holidays=holidays), old_tracking))
     optional(out, "events.json",
              lambda: build_events(now_tpe().date(), exchange.ex_dividends(), holidays or exchange.holidays()))
     return 0
