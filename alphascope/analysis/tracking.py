@@ -27,9 +27,10 @@ BATCH_NOTE = ("名單隔天開盤買進算第 1 天，已扣手續費與稅。�
               "名稱後面有 * 的是舊規則挑的對照組，當天沒有推薦，不算進平均。")
 WHAT_IF_SHARES = 100                        # 每檔預設股數
 WHAT_IF_INTRO = "選一天的推薦，假設隔天開盤就買，看到現在是賺還是賠。"
+WHAT_IF_MONEY = 10000                       # 改用金額買時，每檔預設最多花多少
 WHAT_IF_ALL = "整批都買（{} 檔，每檔一樣多錢）"
 WHAT_IF_WARN = "事後挑股票很容易只挑到漲的。這份推薦準不準，要看「整批都買」那一行。"
-WHAT_IF_HOW = ("買進價先帶入名單隔天的開盤價，可以改成你自己的價格。「花多少」含手續費，「現在拿回」是用那天的收盤價賣掉、"
+WHAT_IF_HOW = ("買進價先帶入名單隔天的開盤價，可以改成你自己的價格。選「用金額」時，每檔買不超過這個金額（含手續費）的最多股數。「花多少」含手續費，「現在拿回」是用那天的收盤價賣掉、"
                "扣掉手續費與證交稅、加上期間領到的現金股利。「整批都買」是每檔各買一樣多錢，也扣買賣成本；"
                "「都買 0050」沒有扣買賣成本，因為它是拿來長期放著的替代選擇。過去的結果不代表以後。")
 RANK_NOTE = "名次是當天推薦排行的順序，沒有通過歷史驗證：名次高不代表比較會漲。"
@@ -77,6 +78,32 @@ def path(pick_date: str, hist: dict, days: int = MAX_DAYS) -> list[float]:
     return [(c + d) / h["entry"] - 1 for c, d in zip(h["close"], h["cash"])] if h else []
 
 
+def calendar(histories: dict[str, dict]) -> list[str]:
+    """過半數股票都有的日期＝有開市的日子。Yahoo 偶爾某一檔某天是空值（2026-12-29 的 0050），只看自己的日期會少算一天。
+
+    不到 3 檔分不出是休市還是缺資料，回傳空的。
+    """
+    if len(histories) < 3:
+        return []
+    count: dict[str, int] = {}
+    for h in histories.values():
+        for d in _traded(h)["dates"]:
+            count[str(d)] = count.get(str(d), 0) + 1
+    return sorted(d for d, n in count.items() if n * 2 > len(histories))
+
+
+def market_path(pick_date: str, bench: dict, days: list[str]) -> list[float | None]:
+    """同期 0050 的 path()，照開市日 days 對齊；0050 缺資料的那天是 None，不可以拿隔天的來頂。"""
+    if not days:
+        return path(pick_date, bench)
+    want = [d for d in days if d > pick_date][:MAX_DAYS]
+    h = holding(pick_date, bench)
+    if not h or not want or h["dates"][0] != want[0]:            # 買進那天就缺：沒有買進價，整段都不能算
+        return [None] * len(want)
+    got = {d: (c + x) / h["entry"] - 1 for d, c, x in zip(h["dates"], h["close"], h["cash"])}
+    return [got.get(d) for d in want]
+
+
 def outcome(pick_date: str, hist: dict, horizon: int) -> float | None:
     """抱到第 horizon 個交易日收盤的毛報酬；還沒到期回傳 None。"""
     p = path(pick_date, hist, horizon)
@@ -90,13 +117,14 @@ def evaluate(picks: list[dict], histories: dict[str, dict], bench: dict | None, 
     live_day：還沒收盤的那天（daily.live_day()），盤中價只留在 path，不算進 r / x，不然統計會先出現不準的數字。
     """
     out, market = [], {}
+    opened = calendar(histories)
     for p in picks:
         row = dict(p, control=p["list"] == OLD_TREND)        # 記的時候就是對照組；當天真的推薦過的舊規則名單不算
         if row["list"] == "trend" and row.get("rules", "v1") == "v1":      # 舊規則挑的歸到 v1 那一組
             row["list"] = OLD_TREND
         day, h = p["data_date"], histories.get(p["symbol"])
         if day not in market:
-            market[day] = path(day, bench) if bench else []
+            market[day] = market_path(day, bench, opened) if bench else []
         row["path"] = [r - ROUND_TRIP_COST for r in path(day, h)] if h else []
         row["held"] = holding(day, h) if h else None
         row["market"] = market[day]

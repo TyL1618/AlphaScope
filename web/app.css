@@ -201,6 +201,8 @@ button.mode { flex: none; min-height: 34px; padding: 3px 12px; font-size: .9rem;
 .whatif .avg td { font-weight: 700; }
 .whatif table td:first-child { white-space: normal; }
 .wi-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); }
+.wi-mode select, .wi-mode input { width: auto; min-width: 0; }
+.wi-mode input { width: 7em; }
 .wi-name { display: flex; align-items: center; gap: 8px; }
 .wi-name input { flex: none; }
 .wi-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }

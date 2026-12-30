@@ -105,6 +105,17 @@ def test_desktop_card_updates_with_the_choice():
     assert card.result["profit"] == pytest.approx(want["profit"]) and not card.fields["B"][0].isChecked()
     card.day_box.setCurrentIndex(3)                                # 抱 1 天
     assert card.result["rows"]["A"]["back"] == pytest.approx(CostModel().held(10, 100.0, 108.5)["back"])
+    card.mode.setCurrentIndex(1)                                    # 用金額：含手續費不超過、再多 1 股就超過
+    card.all_money.setValue(1000)
+    n, cm = card.fields["A"][2].value(), CostModel()
+    assert cm.held(n, 100.0, 1)["paid"] <= 1000 < cm.held(n + 1, 100.0, 1)["paid"]
+    card.fields["A"][1].setValue(199.0)
+    assert card.fields["A"][2].value() == 5                         # 1,000 元買 199 元的股票：5 股
+    card.fields["C"][0].setChecked(False)
+    card.all_money.setValue(100)
+    assert card.fields["A"][2].value() == 0 and "買不到" in card.total.text() and card.grid.item(0, 6).text() == "買不到 1 股"
+    card.mode.setCurrentIndex(0)
+    assert card.fields["A"][2].value() == 10                        # 換回股數
     card._select_all(False)
     assert "先勾" in card.total.text()
     lite = WhatIfCard(ctx, lite=True)

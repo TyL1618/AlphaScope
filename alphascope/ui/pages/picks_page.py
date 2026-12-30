@@ -571,7 +571,7 @@ class PicksPage(QWidget):
             live_day = daily.live_day()
             syms = {p["symbol"]: sources.yahoo_symbol(p["symbol"], p["market"]) for p in picks}
             syms[tracking.BENCH] = tracking.BENCH_YAHOO
-            hist = daily.fetch_histories(syms)
+            hist = daily.tracking_histories(syms, min(p["data_date"] for p in picks), self.ctx.cfg.get("finmind_token") or None)
             bench = hist.get(tracking.BENCH)
             try:
                 holidays = [h["date"] for h in exchange.holidays()]

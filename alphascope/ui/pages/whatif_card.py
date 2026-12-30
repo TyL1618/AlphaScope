@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, 
 from alphascope.analysis import tracking
 from alphascope.theme import Colors, change_color, register_themed
 from alphascope.ui import widgets as W
+from alphascope.ui.pages.calc_page import money_spin
 from alphascope.ui.pages.stock_page import cell, table
 
 HEADS = ["買", "名次", "股票", "買進價", "股數", "股價", "賺賠", "漲跌"]
@@ -39,10 +40,23 @@ class WhatIfCard(W.Card):
             b.setProperty("cls", "ghost")
             b.clicked.connect(lambda _=False, v=on: self._select_all(v))
             bar.addWidget(b)
-        bar.addWidget(W.label("每檔都買", "secondary"))
+        self.mode = QComboBox()
+        self.mode.addItem("每檔買", "shares")
+        self.mode.addItem("每檔最多花", "money")
+        self.mode.setMinimumWidth(130)
+        bar.addWidget(self.mode)
         self.all_shares = self._shares_spin(tracking.WHAT_IF_SHARES)
         self.all_shares.valueChanged.connect(self._set_all_shares)
         bar.addWidget(self.all_shares)
+        cfg = getattr(ctx, "cfg", {})
+        self.all_money = money_spin(float(cfg.get("what_if_money", tracking.WHAT_IF_MONEY)), 1000)
+        self.all_money.setMinimum(1)
+        self.all_money.setMinimumWidth(130)
+        self.all_money.valueChanged.connect(lambda v: self._remember("what_if_money", v))
+        bar.addWidget(self.all_money)
+        self.mode.setCurrentIndex(1 if cfg.get("what_if_mode") == "money" else 0)
+        self.mode.currentIndexChanged.connect(lambda _i: self._remember("what_if_mode", self.mode.currentData()))
+        self._show_mode()
         bar.addStretch(1)
         self.add(bar)
 
@@ -67,7 +81,7 @@ class WhatIfCard(W.Card):
     @staticmethod
     def _shares_spin(value: int) -> QSpinBox:
         s = QSpinBox()
-        s.setRange(1, 1_000_000)
+        s.setRange(0, 100_000_000)                 # 0：金額不夠買 1 股
         s.setGroupSeparatorShown(True)
         s.setSuffix(" 股")
         s.setValue(value)
@@ -75,7 +89,7 @@ class WhatIfCard(W.Card):
         return s
 
     def _show_body(self, on: bool):
-        for w in (self.batch_box, self.day_box, self.all_shares, self.grid, self.total):
+        for w in (self.batch_box, self.day_box, self.mode, self.all_shares, self.all_money, self.grid, self.total):
             w.setEnabled(on)
 
     def set_batches(self, batches: list[dict]):
@@ -124,7 +138,7 @@ class WhatIfCard(W.Card):
         self.grid.setRowCount(0)
         self.grid.setRowCount(len(self.items))
         for i, it in enumerate(self.items):
-            on, price, shares = QCheckBox(), QDoubleSpinBox(), self._shares_spin(self.all_shares.value())
+            on, price, shares = QCheckBox(), QDoubleSpinBox(), self._shares_spin(self._shares_for(it["held"]["entry"]))
             on.setChecked(True)
             price.setRange(0.01, 1_000_000)
             price.setDecimals(2)
@@ -132,7 +146,7 @@ class WhatIfCard(W.Card):
             price.setMinimumWidth(110)
             price.setValue(it["held"]["entry"])
             on.toggled.connect(lambda _v: self._update())
-            price.valueChanged.connect(lambda _v: self._update())
+            price.valueChanged.connect(lambda v, q=shares: self._price_changed(v, q))
             shares.valueChanged.connect(lambda _v: self._update())
             self.fields[it["symbol"]] = (on, price, shares)
             for col, w in ((0, on), (3, price), (4, shares)):
@@ -151,10 +165,40 @@ class WhatIfCard(W.Card):
         self._filling = False
         self._update()
 
-    def _set_all_shares(self, n: int):
+    def _by_money(self) -> bool:
+        return self.mode.currentData() == "money"
+
+    def _shares_for(self, price: float) -> int:
+        """用金額：不超過這個金額（含手續費）最多幾股。"""
+        return self.ctx.costs().max_shares(self.all_money.value(), price) if self._by_money() else self.all_shares.value()
+
+    def _show_mode(self):
+        self.all_shares.setVisible(not self._by_money())
+        self.all_money.setVisible(self._by_money())
+
+    def _remember(self, key: str, value):
+        if hasattr(self.ctx, "cfg"):
+            self.ctx.cfg[key] = value
+            self.ctx.save()
+        self._show_mode()
+        self._refill()
+
+    def _price_changed(self, price: float, shares: QSpinBox):
+        if self._filling:
+            return
+        if self._by_money():
+            self._filling = True
+            shares.setValue(self._shares_for(price))
+            self._filling = False
+        self._update()
+
+    def _set_all_shares(self, _n: int):
+        self._refill()
+
+    def _refill(self):
         self._filling = True
-        for _b, _p, shares in self.fields.values():
-            shares.setValue(n)
+        for _b, price, shares in self.fields.values():
+            shares.setValue(self._shares_for(price.value()))
         self._filling = False
         self._update()
 
@@ -169,11 +213,11 @@ class WhatIfCard(W.Card):
         for i, it in enumerate(self.items):
             close, x = it["held"]["close"], r["rows"].get(it["symbol"])
             self.grid.setItem(i, 5, cell(f"{close[n - 1]:,.2f}" if len(close) >= n else "沒有資料"))
-            self.grid.setItem(i, 6, cell(f"{x['profit']:+,.0f} 元" if x else "", change_color(x["profit"]) if x else None))
+            self.grid.setItem(i, 6, cell(f"{x['profit']:+,.0f} 元" if x else "買不到 1 股" if choice.get(it["symbol"], (0, 1))[1] == 0 else "", change_color(x["profit"]) if x else None))
             self.grid.setItem(i, 7, cell(f"{x['rate']:+.1%}" if x else "", change_color(x["rate"]) if x else None))
         W.clear_layout(self.compare)
         if not r["rows"]:
-            self.total.setText("先勾一檔以上的股票。")
+            self.total.setText("勾的股票都買不到，請調高金額或股數。" if choice else "先勾一檔以上的股票。")
             self.total.setStyleSheet("")
             return
         when = "現在" if n == batch["days"] else "那時"

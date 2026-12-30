@@ -6,13 +6,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
 from alphascope.analysis import reach, screener, tracking
-from alphascope.data import earnings, exchange, revenue, sources
+from alphascope.data import adjust, earnings, exchange, revenue, sources
 from alphascope.data.net import NetError
 from alphascope.data.service import now_tpe
 
@@ -108,6 +109,46 @@ def fetch_histories(syms: dict[str, str], fetch=yahoo_history) -> dict[str, dict
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         return {sid: h for sid, h in pool.map(one, syms.items()) if h is not None}
+
+
+MAX_GAP_FILLS = 8            # 一次最多替幾檔補缺的日子（停牌的也會來問一次，不要把 FinMind 額度用光）
+
+
+def fill_gaps(hist: dict[str, dict], since: str, token: str | None = None, prices=sources.finmind) -> int:
+    """別檔都有、這檔卻沒有的日子（since 之後），用 FinMind 補進 hist。回傳補了幾天。
+
+    補之前先確認 FinMind 前一天的收盤價跟手上的一致（分割後 Yahoo 會調整過去的價格，混在一起會出錯）。補不到就維持原樣。
+    """
+    days = [d for d in tracking.calendar(hist) if d > since]
+    order = sorted(hist, key=lambda s: s != tracking.BENCH)                     # 0050 影響每一批，先補
+    todo = [(s, m) for s in order if (m := [d for d in days if d not in set(hist[s]["dates"]) and d > hist[s]["dates"][0]])]
+    filled = 0
+    for sid, missing in todo[:MAX_GAP_FILLS]:
+        h = hist[sid]
+        k = int(np.searchsorted(np.array(h["dates"], dtype=str), missing[0])) - 1
+        try:
+            got = {r[0]: r for r in adjust.parse_finmind_prices(
+                prices("TaiwanStockPrice", sid, h["dates"][k], token=token or os.environ.get("FINMIND_TOKEN") or None))}
+        except (NetError, ValueError, KeyError):
+            continue
+        same = got.get(h["dates"][k])
+        if not same or abs(same[4] / float(h["close"][k]) - 1) > 0.002:
+            continue
+        for d in missing:
+            if d in got:
+                at = int(np.searchsorted(np.array(h["dates"], dtype=str), d))
+                h["dates"] = [*h["dates"][:at], d, *h["dates"][at:]]
+                for key, col in (("open", 1), ("close", 4), ("volume", 5)):
+                    h[key] = np.insert(np.asarray(h[key], float), at, got[d][col])
+                filled += 1
+    return filled
+
+
+def tracking_histories(syms: dict[str, str], since: str, token: str | None = None) -> dict[str, dict]:
+    """績效追蹤用的歷史股價：抓完再補缺的日子。since：最早一批名單的日期。"""
+    hist = fetch_histories(syms)
+    fill_gaps(hist, since, token)
+    return hist
 
 
 def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE, revenue_cache: Path | None = None,
