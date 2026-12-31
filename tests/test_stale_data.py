@@ -55,3 +55,21 @@ def test_today_counts_only_after_the_close():
     import datetime as dt
     at = lambda h, m: dt.datetime(2026, 12, 30, h, m)
     assert [daily.live_day(at(*t)) for t in ((8, 0), (11, 9), (14, 29), (14, 30), (23, 0))] == ["2026-12-30"] * 3 + [""] * 2
+
+
+def test_one_fresh_stock_does_not_empty_the_scan():
+    import numpy as np
+
+    def hist(*days):
+        n = np.arange(len(days), dtype=float)
+        return {"dates": list(days), "open": n, "close": n, "volume": n}
+
+    old = ("2026-12-28", "2026-12-29")
+    night = {**{str(i): hist(*old) for i in range(9)}, "X": hist(*old, "2026-12-30")}         # 半夜：只有 1 檔有最近一天
+    day, got = daily.same_day(night)
+    assert day == "2026-12-29" and len(got) == 10
+    assert got["X"]["dates"] == list(old) and len(got["X"]["close"]) == 2 and len(night["X"]["dates"]) == 3
+    normal = {**{str(i): hist(*old, "2026-12-30") for i in range(9)}, "S": hist(*old)}         # 平常：停牌的不列入
+    assert daily.same_day(normal)[0] == "2026-12-30" and "S" not in daily.same_day(normal)[1]
+    half = {**{str(i): hist(*old, "2026-12-30") for i in range(5)}, **{f"o{i}": hist(*old) for i in range(5)}}
+    assert daily.same_day(half)[0] == "2026-12-30" and len(daily.same_day(half)[1]) == 5

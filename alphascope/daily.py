@@ -111,6 +111,21 @@ def fetch_histories(syms: dict[str, str], fetch=yahoo_history) -> dict[str, dict
         return {sid: h for sid, h in pool.map(one, syms.items()) if h is not None}
 
 
+def same_day(hist: dict[str, dict]) -> tuple[str, dict[str, dict]]:
+    """這次掃描的資料日：至少一半股票都有的最新日期。更新的 K 棒先不看，那天沒有資料的（停牌、還沒更新）不列入。
+
+    不能用「最新的那一檔」：Yahoo 半夜整理資料時，150 檔可能只剩 1 檔有最近一天（2026-12-31 凌晨名單因此變空的）。
+    """
+    last = sorted((h["dates"][-1] for h in hist.values()), reverse=True)
+    day = last[(len(last) - 1) // 2]
+    out = {}
+    for sid, h in hist.items():
+        n = int(np.searchsorted(np.array(h["dates"], dtype=str), day, side="right"))
+        if n and h["dates"][n - 1] == day:
+            out[sid] = h if n == len(h["dates"]) else {**h, "dates": h["dates"][:n], **{k: h[k][:n] for k in ("open", "close", "volume")}}
+    return day, out
+
+
 MAX_GAP_FILLS = 8            # 一次最多替幾檔補缺的日子（停牌的也會來問一次，不要把 FinMind 額度用光）
 
 
@@ -171,9 +186,7 @@ def run_scan(progress=lambda msg: None, size: int = UNIVERSE_SIZE, revenue_cache
     if len(hist) < len(universe) // 2:
         raise NetError(f"歷史股價只抓到 {len(hist)} / {len(universe)} 檔，資料源可能限流，請稍後再試")
 
-    data_date = max(h["dates"][-1] for h in hist.values())
-    # 停牌、資料沒更新到最新的股票不列入
-    hist = {k: h for k, h in hist.items() if h["dates"][-1] == data_date}
+    data_date, hist = same_day(hist)
 
     progress("抓三大法人…")
     inst: dict[str, tuple] = {}
